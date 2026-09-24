@@ -11,6 +11,9 @@ import {
 } from '@/lib/datos-demo'
 import type { Accesorio, Cotizacion, Distribuidor, Sede, Modulo, Subcategoria, Valoracion, TotalesCotizacion, ValoracionTotales, ItemEspecialSnapshot, ValoracionEspecialSnapshot } from '@/lib/firebase/tipos-firestore'
 import { getUniversoParaModalidad } from '@/lib/firebase/tipos-firestore'
+import type { AjustePar } from '@/lib/firebase/tipos-firestore'
+import { resolverLineaAcabado, aLineaAcabado } from '@/lib/ajuste-acabado'
+import type { AjusteResuelto } from '@/lib/ajuste-acabado'
 import {
   guardarCotizacion as _guardarCotizacion,
   actualizarCotizacion as _actualizarCotizacion,
@@ -39,6 +42,10 @@ export type ConfiguracionItem = {
   profundidad: number
   cantidad: number
   observaciones: string
+  // Ajuste de acabado REALMENTE aplicado y de dónde salió (par de
+  // categoría×subcategoría, o el plano de la subcategoría). OPCIONAL: los
+  // snapshots anteriores a la rebanada B no lo traen y se leen igual.
+  ajusteAcabado?: { tipo_ajuste: 'descuento' | 'ninguno' | 'recargo'; ajuste_pct: number; origen: 'par' | 'subcategoria' }
 }
 
 export type HerrajeAsociado = {
@@ -142,6 +149,15 @@ type CarritoState = {
   moduloPendiente: Modulo | null
   itemEditando: ItemCarrito | null
   campanasDisponibles: CampanaMotor[]
+  // Ajustes por par categoría×subcategoría (rebanada B). Solo desarmado. NO se
+  // persiste: se recarga en cada sesión, igual que campanasDisponibles.
+  ajustesPar: AjustePar[]
+  // true solo cuando los pares REALMENTE llegaron de Firestore. Un [] por fallo de
+  // lectura es indistinguible de "no hay pares", y esa confusión cobra de menos:
+  // en desarmado, un baño con Magenta caería al 12% plano en vez del 25% del par.
+  // Mientras esto sea false, agregar al carrito queda bloqueado (mismo patrón que
+  // tasaUsdCargada). NO inferir por ajustesPar.length: [] puede ser el valor real.
+  ajustesParCargados: boolean
   tasaUsd: number
   // true solo cuando la tasa REAL llegó de Firestore (setTasaUsd). Sirve para
   // bloquear "Agregar especial" en exportación y no congelar el default 4000 por
@@ -149,6 +165,7 @@ type CarritoState = {
   tasaUsdCargada: boolean
 
   setCampanas: (campanas: CampanaMotor[]) => void
+  setAjustesPar: (ajustes: AjustePar[]) => void
   setTasaUsd: (tasa: number) => void
   iniciarCotizacion: (info: Omit<CotizacionInfo, 'fecha'>, distribuidor: Distribuidor | null, sede: Sede | null) => void
   actualizarCostosProyecto: (transporteFijo: number, instalacionFija: number) => void
@@ -232,6 +249,64 @@ function buildMotorParams(
     },
     pais: sede.pais,
   }
+}
+
+// ─── Cálculo de un módulo ─────────────────────────────────────────────────────
+// ÚNICA fuente de verdad del cálculo de un módulo del catálogo. La usan
+// `agregarItem` (al meterlo al carrito) y la previsualización de precio del panel
+// "Agregar producto". Es pura: mismos parámetros → mismo resultado, para que lo
+// que el comercial ve antes de agregar sea exactamente lo que se agrega.
+export type ParamsCalculoModulo = {
+  precioCop: number
+  cantidad: number
+  categoria: CategoriaCalculo
+  // La subcategoría elegida (o el sentinel sin-fachada). De aquí sale el ajuste
+  // plano; el par de /ajustes_par puede reemplazarlo en desarmado.
+  subcategoria: { id: string; tipo_ajuste: 'descuento' | 'ninguno' | 'recargo'; ajuste_pct: number } | null
+  cotizacionInfo: CotizacionInfo
+  distribuidor: Distribuidor | null
+  sede: Sede | null
+  campanas: CampanaMotor[]
+  ajustesPar: AjustePar[]
+  tasaUsd: number
+}
+
+export function calcularResultadoModulo(p: ParamsCalculoModulo): {
+  resultado: ResultadoCalculo
+  ajusteAcabado: AjusteResuelto
+} {
+  const { distribuidorMotor, serviciosMotor, universoMotor, pais } = buildMotorParams(
+    p.distribuidor,
+    p.sede,
+    p.cotizacionInfo.modalidad,
+  )
+
+  // Rebanada B: en desarmado el par categoría×subcategoría manda sobre el ajuste
+  // plano de la subcategoría. Sin par (o en tradicional) queda el de siempre.
+  const ajusteAcabado = resolverLineaAcabado(
+    p.subcategoria,
+    p.categoria.id,
+    p.cotizacionInfo.modalidad,
+    p.ajustesPar,
+  )
+
+  const resultado = calcularItem({
+    precio_base_cop: p.precioCop,
+    cantidad: p.cantidad,
+    tipo_item: 'mueble',
+    categoria: p.categoria,
+    linea_acabado: aLineaAcabado(ajusteAcabado),
+    modelo: p.cotizacionInfo.modalidad,
+    distribuidor: distribuidorMotor,
+    fecha_cotizacion: new Date(p.cotizacionInfo.fecha),
+    campanas_disponibles: p.campanas,
+    servicios_delben: serviciosMotor,
+    universo: universoMotor,
+    pais_cliente_final: pais,
+    tasa_usd: p.tasaUsd,
+  })
+
+  return { resultado, ajusteAcabado }
 }
 
 // ─── Total canónico ───────────────────────────────────────────────────────────
@@ -423,10 +498,13 @@ export const useCarrito = create<CarritoState>()(
   moduloPendiente: null,
   itemEditando: null,
   campanasDisponibles: [],
+  ajustesPar: [],
+  ajustesParCargados: false,
   tasaUsd: 4000,
   tasaUsdCargada: false,
 
   setCampanas: (campanas) => set({ campanasDisponibles: campanas }),
+  setAjustesPar: (ajustes) => set({ ajustesPar: ajustes, ajustesParCargados: true }),
   // Marca la tasa como cargada: la llaman las páginas de borrador cuando
   // getTasaUsdActual() resuelve con la tasa vigente de Firestore.
   setTasaUsd: (tasa) => set({ tasaUsd: tasa, tasaUsdCargada: true }),
@@ -509,11 +587,28 @@ export const useCarrito = create<CarritoState>()(
     ),
 
   agregarItem: (modulo, config, subcategoria, precioCop, categoriaCalculo, herrajesBorrador) => {
-    const { cotizacionInfo, distribuidorData: dist, sedeData: sede, campanasDisponibles, tasaUsd, itemEditando } = get()
+    const { cotizacionInfo, distribuidorData: dist, sedeData: sede, campanasDisponibles, ajustesPar, tasaUsd, itemEditando } = get()
     if (!cotizacionInfo) return
 
     const { distribuidorMotor, serviciosMotor, universoMotor, pais } = buildMotorParams(dist, sede, cotizacionInfo.modalidad)
 
+    // Misma función que usa la previsualización del panel "Agregar producto": lo
+    // que el comercial ve antes de agregar es exactamente lo que se agrega.
+    const { resultado, ajusteAcabado } = calcularResultadoModulo({
+      precioCop,
+      cantidad: config.cantidad,
+      categoria: categoriaCalculo,
+      subcategoria,
+      cotizacionInfo,
+      distribuidor: dist,
+      sede,
+      campanas: campanasDisponibles,
+      ajustesPar,
+      tasaUsd,
+    })
+
+    // Los herrajes asociados van por el motor aparte (categoría 'herraje', sin
+    // ajuste de acabado): comparten las condiciones de la sede, no el módulo.
     const motorBase = {
       modelo: cotizacionInfo.modalidad,
       distribuidor: distribuidorMotor,
@@ -524,19 +619,6 @@ export const useCarrito = create<CarritoState>()(
       pais_cliente_final: pais,
       tasa_usd: tasaUsd,
     }
-
-    const resultado = calcularItem({
-      precio_base_cop: precioCop,
-      cantidad: config.cantidad,
-      tipo_item: 'mueble',
-      categoria: categoriaCalculo,
-      linea_acabado: {
-        id: subcategoria.id,
-        tipo_ajuste: subcategoria.tipo_ajuste,
-        ajuste_pct: subcategoria.ajuste_pct,
-      },
-      ...motorBase,
-    })
 
     const herrajesAsociados: HerrajeAsociado[] = herrajesBorrador
       .map(({ accesorio, cantidad }) => {
@@ -563,7 +645,16 @@ export const useCarrito = create<CarritoState>()(
     const nuevoItem = {
       id: itemEditando ? itemEditando.id : crypto.randomUUID(),
       modulo,
-      config,
+      // Se guarda el ajuste aplicado (y su origen) para poder explicar el número
+      // después: el snapshot de la cotización lo persiste.
+      config: {
+        ...config,
+        ajusteAcabado: {
+          tipo_ajuste: ajusteAcabado.tipo_ajuste,
+          ajuste_pct: ajusteAcabado.ajuste_pct,
+          origen: ajusteAcabado.origen,
+        },
+      },
       subcategoria,
       resultado,
       herrajesAsociados,
@@ -733,6 +824,7 @@ export const useCarrito = create<CarritoState>()(
         profundidad: snap.config.profundidad,
         cantidad: snap.config.cantidad,
         observaciones: snap.config.observaciones,
+        ...(snap.config.ajusteAcabado ? { ajusteAcabado: snap.config.ajusteAcabado } : {}),
       },
       subcategoria: {
         id: snap.config.subcategoriaId ?? '',
@@ -867,6 +959,7 @@ export const useCarrito = create<CarritoState>()(
         profundidad: snap.config.profundidad,
         cantidad: snap.config.cantidad,
         observaciones: snap.config.observaciones,
+        ...(snap.config.ajusteAcabado ? { ajusteAcabado: snap.config.ajusteAcabado } : {}),
       },
       subcategoria: {
         id: snap.config.subcategoriaId ?? '',
@@ -977,6 +1070,7 @@ export const useCarrito = create<CarritoState>()(
         profundidad: snap.config.profundidad,
         cantidad: snap.config.cantidad,
         observaciones: snap.config.observaciones,
+        ...(snap.config.ajusteAcabado ? { ajusteAcabado: snap.config.ajusteAcabado } : {}),
       },
       subcategoria: {
         id: snap.config.subcategoriaId ?? '',
@@ -1109,6 +1203,7 @@ export const useCarrito = create<CarritoState>()(
         profundidad: snap.config.profundidad,
         cantidad: snap.config.cantidad,
         observaciones: snap.config.observaciones,
+        ...(snap.config.ajusteAcabado ? { ajusteAcabado: snap.config.ajusteAcabado } : {}),
       },
       subcategoria: {
         id: snap.config.subcategoriaId ?? '',
@@ -1221,7 +1316,7 @@ export const useCarrito = create<CarritoState>()(
       }
       return state
     },
-    // campanasDisponibles: no se persiste, se refresca en cada sesión
+    // campanasDisponibles y ajustesPar: no se persisten, se refrescan en cada sesión
     partialize: (state) => ({
       cotizacionInfo: state.cotizacionInfo,
       distribuidorData: state.distribuidorData,

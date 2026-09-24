@@ -10,10 +10,12 @@
 > - **Bitácora cronológica** — registro inverso de cambios, fecha a fecha.
 >   Agregar una entrada aquí al cerrar cada trabajo importante.
 
-Última actualización: 2026-09-23 — **reimport del catálogo en producción hecho** (2.079
-módulos, 16.791 precios, 123 desactivados): cierra P1b, el fix del importador (ids sin
-colisión, bajas, y los % de `/admin/categorias` a salvo del import). Quedan tres tareas de
-configuración en el admin — ver **Estado de despliegue § (4)** abajo.
+Última actualización: 2026-09-24 — dos trabajos: (1) **rebanada B cerrada** — el cálculo ya usa
+el ajuste por par categoría × subcategoría en desarmado (Magenta 25% en baños y complementos);
+(2) **P2b** — el panel "Agregar producto" muestra el precio en vivo, que era lo que los
+comerciales veían como "no se actualiza el precio". El motor no se tocó. **Antes del deploy**:
+cargar la matriz de Magenta (13 categorías) en `/admin/ajustes-par` — ver **Estado de
+despliegue § (4)**.
 
 ---
 
@@ -59,6 +61,16 @@ configuración en el admin — ver **Estado de despliegue § (4)** abajo.
     `/admin/categorias`: siguen en 0%, así que en desarmado el costo Delben sale igual al precio de
     lista. El import ya no toca ese campo, así que basta con ponerlo una vez.
   - **(c) Asignar las categorías de lista a sus macros** en `/admin/categorias`.
+- **Matriz de Magenta en `/admin/ajustes-par` (rebanada B, 2026-09-24)** — el cálculo ya consume los
+  pares en desarmado, así que **antes de desplegar** hay que completar la matriz. Se edita entera
+  desde esa pantalla, **sin tocar código**.
+  - Faltan **5 categorías sin par**, que hoy caen al **12% plano**: **MUEBLES CURVOS, PUERTAS DE
+    PASO, DECORACIÓN, MULTI STORE y QUALITA**.
+  - Para que Magenta **NO descuente** en una categoría (las curvas van armadas, por ejemplo),
+    Fernando carga el par con **descuento 0%** — no basta con dejarlo vacío: sin par manda el 12%
+    plano de la subcategoría.
+  - El resto de la matriz: 12% en cocinas, closets, zonas de ropas y entretenimiento; **25% en
+    baños y complementos**. En tradicional no cambia nada (siempre 12%).
 - **Configuración operativa**: `iva_pct` en sedes de exportación (ver (2)); siglas al alta de nuevos
   distribuidores/sedes.
 - **Resto de la sesión 2026-06-04** (rendimiento del carrito, catálogo `modulos_busqueda`
@@ -88,6 +100,7 @@ configuración en el admin — ver **Estado de despliegue § (4)** abajo.
 | Muebles especiales + totales canónicos | ✅ Entregado — total único, especiales por el motor (2026-06-01) |
 | Sedes por distribuidor | ✅ Entregada — config de cálculo por sede, aislamiento por sede (2026-06-02) |
 | Catálogo de consulta de precios | ✅ Entregado — `/catalogo` con costo filtrado server-side (2026-06-02) |
+| Rebanada B — ajuste por par categoría × subcategoría | ✅ Cerrada — el cálculo ya consume `/ajustes_par` en desarmado (2026-09-24) |
 
 ## Rebanada 0 — qué se construyó (verificado en navegador)
 
@@ -877,6 +890,116 @@ filtre por rol. Ver §1 y bitácora 2026-06-04.
 > cada vez que se implemente o corrija algo importante: fecha, qué cambió, archivos.
 > Antes vivía en la sección "Actualizaciones" de `README.md`; se consolidó aquí.
 
+### 2026-09-24 — P2b: precio en vivo en el panel "Agregar producto"
+
+**Síntoma reportado por los comerciales:** al cambiar la subcategoría a Magenta "no se actualiza el
+precio". **Causa:** no era un bug de cálculo — `PanelConfigModulo` (`buscador-modulos.tsx`) no
+mostraba NINGÚN precio calculado. Lo único visible era el "Desde $X" de la lista, que es el
+`precio_min` de lista y no depende de fachada, subcategoría ni acabado. El precio real solo aparecía
+al llegar al carrito, así que cualquier cambio de configuración parecía no tener efecto.
+
+- **Una sola fuente de cálculo.** Se extrajo de `agregarItem` la función pura
+  `calcularResultadoModulo()` (`store/carrito.ts`), que devuelve `{ resultado, ajusteAcabado }` y
+  ahora usan **los dos**: el carrito al agregar y la previsualización del panel. Lo que el comercial
+  ve antes de agregar es, por construcción, lo que se agrega — no hay una segunda implementación que
+  se pueda desincronizar. Mismos parámetros que siempre: `buildMotorParams` de la sede, campañas,
+  pares vía `resolverLineaAcabado` (rebanada B) y tasa.
+- **Bloque de precio en vivo** bajo Cantidad, reactivo a estructura × fachada × subcategoría ×
+  cantidad: "Precio al cliente" unitario, subtotal cuando la cantidad ≠ 1, y la línea del ajuste
+  aplicado ("Magenta −25% (par)") cuando existe. Moneda de la sede con `formatMoneda`. Mientras
+  cargan los precios, skeleton; si la combinación no tiene precio de lista no se muestra el bloque
+  (ya está el aviso de P1).
+- **Regla de oro #2 respetada**: "Costo Delben" solo se renderiza si `puedeVerCostoDelben(rol)` —
+  la allowlist compartida de `@delben/firebase`, no una negación ad-hoc. Para
+  `distribuidor_comercial` el bloque JSX del costo ni se construye; solo ve precio al cliente y
+  subtotal. No se añadió ningún campo nuevo a `resultado` ni se cambió `filtrarPorRol`.
+- **"Desde $X" pasa a "Lista desde $X"** en la lista de resultados, para que no se confunda con el
+  precio al cliente del panel.
+- Se añadió `porcentajeAjuste()` al helper de la rebanada B ("−25%", sin paréntesis) y
+  `etiquetaAjuste()` ahora se apoya en él: un único sitio decide el signo.
+
+`tsc` limpio sin `any`; **7/7** en `packages/core` (intacto: `git status` vacío ahí) y **25/25** en
+`apps/portal`; `next build` exit 0.
+
+> **Sin probar en el navegador.** Falta la pasada manual: en un mueble de baño en desarmado, cambiar
+> de Estándar a Magenta y ver moverse el precio; cambiar la cantidad; y entrar con un usuario
+> `distribuidor_comercial` para confirmar que NO aparece "Costo Delben". El cálculo en sí está
+> cubierto por la verificación numérica de la rebanada B (entrada anterior).
+
+### 2026-09-24 — Rebanada B (Push 2): el cálculo ya usa el par categoría × subcategoría
+
+Cierra la rebanada B abierta el 2026-06-18. Desde junio existían la colección `/ajustes_par` y la
+pantalla `/admin/ajustes-par`, pero **ningún punto de cálculo las leía**: el motor solo recibía el
+ajuste plano de `/subcategorias`, así que Magenta aplicaba su 12% en TODAS las categorías cuando el
+diseño pide 12% en cocinas/closets/ropas/entretenimiento y **25% en baños y complementos**.
+
+**Reglas confirmadas por el dueño (2026-09-22):**
+- **Desarmado**: si existe un doc ACTIVO en `/ajustes_par` para el par (categoría, subcategoría), ese
+  ajuste **reemplaza** al plano de la subcategoría. Sin doc, el plano de siempre.
+- **Tradicional**: siempre el plano de la subcategoría (Magenta 12%). Los pares no aplican.
+- La cascada la sigue haciendo el motor: precio × (1 − desc_base) × (1 − ajuste).
+
+**El motor NO se tocó** (`git status` de `packages/core` vacío, 7/7 verde). Se resuelve en la app:
+qué número recibe `linea_acabado` lo decide ahora un helper, no la subcategoría directamente.
+
+- **Helper puro `lib/ajuste-acabado.ts`**: `resolverLineaAcabado(subcategoria, categoriaId,
+  modalidad, ajustesPar)` devuelve `{ id, tipo_ajuste, ajuste_pct, origen }`. `aLineaAcabado()`
+  quita `origen` para el motor y `etiquetaAjuste()` arma el " (−25%)" de los selectores. Sin
+  Firebase → testeable: **11 tests** (desarmado con par, sin par, tradicional, par inactivo,
+  subcategoría `'ninguno'` + par, recargo, sin categoría, pares de otra categoría/subcategoría).
+- **Carga de los pares**: estado `ajustesPar` en `store/carrito.ts`, **no persistido** (mismo trato
+  que `campanasDisponibles`: fuera del `partialize`, se recarga por sesión). Se cargan donde ya se
+  cargaban las campañas — `cotizaciones/borrador` y `admin/valoraciones/borrador` (facturación
+  valora con el mismo `agregarItem`) — filtrando `activo`.
+- **Un fallo de lectura NO se traga** (corregido en revisión, 2026-09-24): un `[]` por error es
+  indistinguible de "no hay pares", y esa confusión cobra de menos — un baño con Magenta caería al
+  12% plano en vez del 25% del par. Por eso: en los dos recálculos, `listarAjustesPar()` va **sin
+  `.catch`** y el error rompe "Actualizar precios" igual que si fallara la sede o las campañas; en
+  los borradores hay flag `ajustesParCargados` en el store (mismo patrón que `tasaUsdCargada`,
+  y por el mismo motivo: `ajustesPar.length === 0` puede ser el valor real), banner rojo con
+  **Reintentar**, y "Agregar al carrito" / "Agregar especial" deshabilitados mientras tanto.
+- **Los tres puntos de cálculo** pasan por el helper: `agregarItem` (carrito), el panel de muebles
+  especiales de `buscador-modulos.tsx`, y `recomputeItemModulo` (recálculo de cotizaciones y
+  valoraciones). En el recálculo, `ajustesPar` es **parámetro obligatorio**: sin él un "Actualizar
+  precios" en desarmado devolvería el plano y cambiaría precios en silencio, así que TypeScript
+  obliga a `recalcular.ts` y `recalcular-valoracion.ts` a cargarlos junto a las campañas. Los
+  herrajes no cambian (siguen en `'ninguno'`).
+- **Trazabilidad**: `ConfiguracionItem` y el snapshot del ítem ganan un campo OPCIONAL
+  `ajusteAcabado: { tipo_ajuste, ajuste_pct, origen: 'par' | 'subcategoria' }` con el ajuste
+  realmente aplicado. Los snapshots viejos no lo traen y se leen igual; al serializar se omite si no
+  existe (Firestore rechaza `undefined`).
+- **UI mínima**: el selector de subcategoría (ficha, panel del buscador y panel de especiales) ya no
+  muestra el % plano sino **el que se va a aplicar** — en desarmado, el del par cuando existe.
+
+**Seguridad**: el ajuste es capa Delben y afecta `costo_delben`, pero no se añadió ningún campo nuevo
+al `resultado`; `filtrarPorRol` (motor, intacto) sigue recortando la capa Delben para
+`distribuidor_comercial`. Lo único nuevo que ve el comercial es el % del selector, que ya veía.
+
+**Verificación numérica** (motor + helper compilados tal cual del repo, contra cálculo a mano; lista
+de 1.000.000; Magenta 12% plano; pares cocina 12% y baños 25%; desc. base cocina 30%, baños 15%):
+
+| Caso | Ajuste aplicado (origen) | costo_tras_descuentos | A mano |
+|---|---|---|---|
+| Cocina + Magenta, desarmado | 12% (par) | 616.000 | 1.000.000 × 0,70 × 0,88 ✓ |
+| **Baño + Magenta, desarmado** | **25% (par)** | **637.500** | 1.000.000 × 0,85 × 0,75 ✓ |
+| Baño + Magenta, tradicional | 12% (subcategoría) | 704.000 | 1.000.000 × 0,80 × 0,88 ✓ |
+| Baño + Estándar, desarmado | ninguno | 850.000 | 1.000.000 × 0,85 ✓ |
+| Zona ropas + Magenta, desarmado | 12% (subcategoría) | 616.000 | igual que hoy ✓ |
+
+Sin regresión: cocina con par 12% da el mismo número que el plano de 12%, y zona ropas (sin par)
+tampoco se mueve. `tsc` limpio sin `any`; `npm test` **7/7** en `packages/core` y **24/24** en
+`apps/portal`; `next build` exit 0.
+
+> **Lo que NO se probó en el navegador ni contra producción.** La verificación numérica se hizo con
+> el motor y el helper compilados y fixtures redondos, no leyendo la sede real: la credencial de
+> Google (ADC) caducó a mitad de sesión. Falta correr en local, con sesión iniciada: agregar un
+> mueble de baño con Magenta en desarmado, el mismo en tradicional, y **"Actualizar precios" en una
+> cotización guardada con Magenta en baño** (debe pasar a aplicar el par).
+
+> **Pendiente operativo ANTES del deploy**: cargar la **matriz completa de Magenta (13 categorías)**
+> en `/admin/ajustes-par`. Hoy solo hay pares para algunas; una categoría sin par se queda con el
+> 12% plano, que para baños y complementos es el número equivocado. Ver **Estado de despliegue § (4)**.
+
 ### 2026-09-23 — Reimport del catálogo en producción: P1b verificado con datos reales
 
 El dueño corrió el reimport desde localhost contra **producción** (`/admin/importar` → Módulos). Es
@@ -1284,6 +1407,10 @@ primero; el corte del motor va en el Push 2. `tsc` limpio en `apps/portal`, sin 
 > NO consume estos ajustes**. Magenta en desarmado **sigue con su +12% genérico** (paso 2 actual) hasta el
 > Push 2. **Cargar pares ahora NO afecta ningún cálculo.**
 
+> **[CERRADO el 2026-09-24 — ver la entrada de esa fecha.]** El Push 2 se hizo SIN tocar el motor:
+> el ajuste se resuelve en la app (`lib/ajuste-acabado.ts`) y el motor sigue recibiendo un único
+> ajuste plano. Texto original del pendiente, para contexto:
+>
 > **Pendiente Push 2** (requiere aprobación de `packages/core`): corte del motor — **opción M1**: rama por
 > modalidad en el paso 2 (tradicional usa el genérico intacto; desarmado usa el par); cableado
 > (`carrito`/`recalcular`/`buscador`/`ficha`); y **persistir el adicional resuelto en el snapshot**.

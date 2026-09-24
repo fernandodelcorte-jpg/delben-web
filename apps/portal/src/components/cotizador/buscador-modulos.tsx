@@ -27,6 +27,10 @@ import {
   getCategorias,
 } from '@/lib/firestore/catalogo'
 import { formatMoneda, monedaDeSede } from '@/lib/datos-demo'
+import { resolverLineaAcabado, aLineaAcabado, etiquetaAjuste, porcentajeAjuste } from '@/lib/ajuste-acabado'
+import { calcularResultadoModulo } from '@/store/carrito'
+import { useAuth } from '@/components/providers/auth-provider'
+import { puedeVerCostoDelben } from '@delben/firebase'
 import { convertirMoneda } from '@/lib/catalogo-precios'
 import type {
   Modulo,
@@ -125,6 +129,8 @@ function PanelEspecial({
   const sedeData = useCarrito((s) => s.sedeData)
   const cotizacionInfo = useCarrito((s) => s.cotizacionInfo)
   const campanasDisponibles = useCarrito((s) => s.campanasDisponibles)
+  const ajustesPar = useCarrito((s) => s.ajustesPar)
+  const ajustesParCargados = useCarrito((s) => s.ajustesParCargados)
   const tasaUsd = useCarrito((s) => s.tasaUsd)
   const tasaUsdCargada = useCarrito((s) => s.tasaUsdCargada)
 
@@ -299,11 +305,11 @@ function PanelEspecial({
         id: cat?.id ?? '',
         desc_base_pct: cat?.desc_desarmado_base_pct ?? 0,
       },
-      linea_acabado: {
-        id: subcat?.id ?? '',
-        tipo_ajuste: subcat?.tipo_ajuste ?? 'ninguno',
-        ajuste_pct: subcat?.ajuste_pct ?? 0,
-      },
+      // Rebanada B: en desarmado el par categoría×subcategoría manda. La categoría
+      // es la del módulo de referencia o la de la cotización (catId, arriba).
+      linea_acabado: aLineaAcabado(
+        resolverLineaAcabado(subcat, catId, cotizacionInfo.modalidad, ajustesPar),
+      ),
       fecha_cotizacion: new Date(cotizacionInfo.fecha),
       campanas_disponibles: campanasDisponibles,
       servicios_delben: {
@@ -328,7 +334,7 @@ function PanelEspecial({
       precioClienteCalculado: resultado.precio_final_unitario,
       resultadoMotor: resultado,
     }
-  }, [precioBase, distribuidorData, sedeData, cotizacionInfo, subcategoriaId, subcategorias, categorias, referencia, campanasDisponibles, tasaUsd, esExportacion])
+  }, [precioBase, distribuidorData, sedeData, cotizacionInfo, subcategoriaId, subcategorias, categorias, referencia, campanasDisponibles, ajustesPar, tasaUsd, esExportacion])
 
   function agregarHerrajeLocal(a: Accesorio) {
     setHerrajes((prev) => {
@@ -354,9 +360,13 @@ function PanelEspecial({
   // En exportación no se permite agregar hasta que la tasa REAL haya cargado
   // (evita congelar el default 4000 por una carrera de carga). En Colombia no aplica.
   const bloqueadoPorTasa = esExportacion && !tasaUsdCargada
+  // Sin los ajustes por par no se puede calcular bien en desarmado: se bloquea en
+  // vez de agregar con el ajuste plano (cobraría de menos sin avisar).
+  const bloqueadoPorPares = !ajustesParCargados
+  const bloqueado = bloqueadoPorTasa || bloqueadoPorPares
 
   function handleAgregar() {
-    if (bloqueadoPorTasa) return
+    if (bloqueado) return
     if (!validar()) return
     const item: Omit<ItemEspecial, 'id'> = {
       nombre: nombre.trim(),
@@ -500,7 +510,18 @@ function PanelEspecial({
             <Select value={subcategoriaId} onChange={setSubcategoriaId}
               options={subcategorias.map((s) => ({
                 value: s.id,
-                label: s.nombre + (s.tipo_ajuste !== 'ninguno' ? ` (${s.tipo_ajuste === 'recargo' ? '+' : '−'}${s.ajuste_pct}%)` : ''),
+                // El % que se muestra es el que se va a aplicar: en desarmado, el
+                // del par si existe.
+                label:
+                  s.nombre +
+                  etiquetaAjuste(
+                    resolverLineaAcabado(
+                      s,
+                      referencia?.categoriaId || cotizacionInfo?.categoriaId || '',
+                      cotizacionInfo?.modalidad ?? 'desarmado',
+                      ajustesPar,
+                    ),
+                  ),
               }))}
             />
           </Campo>
@@ -639,7 +660,7 @@ function PanelEspecial({
 
       {/* Footer */}
       <div className="shrink-0 border-t border-stone-100 px-6 py-4 bg-white">
-        <button type="button" onClick={handleAgregar} disabled={bloqueadoPorTasa}
+        <button type="button" onClick={handleAgregar} disabled={bloqueado}
           className="tactil w-full rounded-lg bg-caoba-600 px-4 py-3 text-sm font-semibold text-white transition-all hover:bg-caoba-700 disabled:opacity-40 disabled:cursor-not-allowed flex items-center justify-center gap-2"
         >
           <Sparkle size={14} weight="fill" />
@@ -648,6 +669,11 @@ function PanelEspecial({
         {bloqueadoPorTasa && (
           <p className="mt-2 text-center text-xs text-stone-400">
             Cargando la tasa USD vigente…
+          </p>
+        )}
+        {!bloqueadoPorTasa && bloqueadoPorPares && (
+          <p className="mt-2 text-center text-xs text-stone-400">
+            Cargando los ajustes por categoría…
           </p>
         )}
       </div>
@@ -689,8 +715,16 @@ function PanelConfigModulo({
 }) {
   const agregarItem = useCarrito((s) => s.agregarItem)
   const cotizacionInfo = useCarrito((s) => s.cotizacionInfo)
+  const ajustesPar = useCarrito((s) => s.ajustesPar)
+  const ajustesParCargados = useCarrito((s) => s.ajustesParCargados)
   const sedeData = useCarrito((s) => s.sedeData)
+  const distribuidorData = useCarrito((s) => s.distribuidorData)
+  const campanasDisponibles = useCarrito((s) => s.campanasDisponibles)
   const tasaUsd = useCarrito((s) => s.tasaUsd)
+  // Regla de oro #2: el comercial NUNCA ve costo Delben. Allowlist compartida
+  // (@delben/firebase), la misma que gobierna la pantalla del carrito.
+  const { rol } = useAuth()
+  const verCostoDelben = rol ? puedeVerCostoDelben(rol) : false
   // Los precios de catálogo (precio_cop) son CRUDOS (no pasan por el motor): en
   // exportación se convierten ÷ tasa antes de mostrarlos. Colombia → COP.
   const moneda = monedaDeSede(sedeData?.pais)
@@ -886,10 +920,42 @@ function PanelConfigModulo({
     !cargandoCatalogo &&
     !cargandoPrecios &&
     !errorPrecios &&
+    // Sin los pares cargados el ajuste de acabado en desarmado sería el plano.
+    ajustesParCargados &&
     !!precioActual &&
     hayVarianteSeleccionada &&
     (!requiereFachada || (!!subcategoriaId && !!acabadoId)) &&
     (!esPremium || !!acabadoEstructura)
+
+  // ── Previsualización de precio ───────────────────────────────────────────────
+  // Los comerciales reportaban que al pasar a Magenta "no se actualiza el precio":
+  // este panel no mostraba ninguno (la lista solo muestra el precio de lista, que
+  // no depende de fachada ni acabado) y el precio real solo aparecía en el carrito.
+  // Se calcula con la MISMA función que `agregarItem`, así que lo que se ve aquí es
+  // exactamente lo que se va a agregar.
+  const previo = useMemo(() => {
+    if (!precioActual || !cotizacionInfo) return null
+    const categoria = categorias.find((c) => c.id === modulo.categoria_id)
+    if (!categoria) return null
+    const subcatEfectiva = requiereFachada && subcategoria
+      ? subcategoria
+      : { id: 'sin-fachada', tipo_ajuste: 'ninguno' as const, ajuste_pct: 0 }
+    return calcularResultadoModulo({
+      precioCop: precioActual.precio_cop,
+      cantidad,
+      categoria: { id: categoria.id, desc_base_pct: categoria.desc_desarmado_base_pct },
+      subcategoria: subcatEfectiva,
+      cotizacionInfo,
+      distribuidor: distribuidorData,
+      sede: sedeData,
+      campanas: campanasDisponibles,
+      ajustesPar,
+      tasaUsd,
+    })
+  }, [
+    precioActual, cotizacionInfo, categorias, modulo.categoria_id, requiereFachada,
+    subcategoria, cantidad, distribuidorData, sedeData, campanasDisponibles, ajustesPar, tasaUsd,
+  ])
 
   function handleAgregar() {
     if (!moduloActual || !listo || !precioActual) return
@@ -1120,9 +1186,14 @@ function PanelConfigModulo({
                   value: s.id,
                   label:
                     s.nombre +
-                    (s.tipo_ajuste !== 'ninguno'
-                      ? ` (${s.tipo_ajuste === 'recargo' ? '+' : '−'}${s.ajuste_pct}%)`
-                      : ''),
+                    etiquetaAjuste(
+                      resolverLineaAcabado(
+                        s,
+                        modulo.categoria_id,
+                        cotizacionInfo?.modalidad ?? 'desarmado',
+                        ajustesPar,
+                      ),
+                    ),
                 }))}
               />
             </Campo>
@@ -1216,6 +1287,51 @@ function PanelConfigModulo({
               </button>
             </div>
           </Campo>
+
+          {/* Precio en vivo — reacciona a estructura × fachada × subcategoría × cantidad.
+              Mientras cargan los precios: skeleton. Sin precio para la combinación no
+              se muestra nada (ya sale el aviso "Sin precio de lista"). */}
+          {cargandoPrecios ? (
+            <div className="rounded-xl border border-stone-200 bg-stone-50 px-4 py-3 space-y-2">
+              <div className="h-3 w-24 rounded skeleton" />
+              <div className="h-6 w-40 rounded skeleton" />
+            </div>
+          ) : previo ? (
+            <div className="rounded-xl border border-stone-200 bg-stone-50 px-4 py-3">
+              <div className="flex items-baseline justify-between gap-3">
+                <span className="text-xs font-medium text-stone-500">Precio al cliente</span>
+                <span className="text-lg font-semibold text-stone-900 tabular-nums">
+                  {formatMoneda(previo.resultado.precio_final_unitario, moneda)}
+                </span>
+              </div>
+              {cantidad !== 1 && (
+                <div className="mt-1 flex items-baseline justify-between gap-3">
+                  <span className="text-xs text-stone-400">
+                    Subtotal ({cantidad} und.)
+                  </span>
+                  <span className="text-sm font-medium text-stone-600 tabular-nums">
+                    {formatMoneda(previo.resultado.precio_final_unitario * cantidad, moneda)}
+                  </span>
+                </div>
+              )}
+              {/* Capa Delben: oculta para distribuidor_comercial. */}
+              {verCostoDelben && (
+                <div className="mt-1 flex items-baseline justify-between gap-3 border-t border-stone-200 pt-1.5">
+                  <span className="text-xs text-stone-400">Costo Delben</span>
+                  <span className="text-sm font-medium text-stone-600 tabular-nums">
+                    {formatMoneda(previo.resultado.costo_delben, moneda)}
+                  </span>
+                </div>
+              )}
+              {previo.ajusteAcabado.tipo_ajuste !== 'ninguno' && (
+                <p className="mt-1.5 text-xs text-stone-400">
+                  {subcategoria?.nombre ?? 'Ajuste de acabado'}{' '}
+                  {porcentajeAjuste(previo.ajusteAcabado)}
+                  {previo.ajusteAcabado.origen === 'par' ? ' (par)' : ''}
+                </p>
+              )}
+            </div>
+          ) : null}
 
           {/* Observaciones */}
           <Campo label="Observaciones" nota="Opcional">
@@ -1367,6 +1483,12 @@ function PanelConfigModulo({
               : 'Sin precio para esta combinación de estructura y fachada.'}
           </p>
         )}
+        {!ajustesParCargados && (
+          <p className="mb-3 text-xs text-amber-600">
+            Cargando los ajustes por categoría… sin ellos el precio en desarmado no sería el
+            correcto.
+          </p>
+        )}
         <button
           type="button"
           onClick={handleAgregar}
@@ -1417,7 +1539,10 @@ function PanelBusquedaModulos({
   const categoriaNombre = useCarrito((s) => s.cotizacionInfo?.categoriaNombre)
   const sedeData = useCarrito((s) => s.sedeData)
   const tasaUsd = useCarrito((s) => s.tasaUsd)
-  // "Desde …" muestra precio_min CRUDO del catálogo: ÷ tasa en exportación.
+  // "Lista desde …" muestra precio_min CRUDO del catálogo: ÷ tasa en exportación.
+  // Se llama "Lista" a propósito: es el precio de lista, NO el precio al cliente
+  // (ese sale del motor y depende de estructura/fachada/subcategoría; se ve en el
+  // panel de configuración).
   const moneda = monedaDeSede(sedeData?.pais)
   const [busqueda, setBusqueda] = useState('')
   const [modulos, setModulos] = useState<Modulo[]>([])
@@ -1546,7 +1671,7 @@ function PanelBusquedaModulos({
                     'text-xs tabular-nums mt-0.5',
                     moduloSeleccionado?.id === m.id ? 'text-stone-400' : 'text-stone-400',
                   ].join(' ')}>
-                    Desde {formatMoneda(convertirMoneda(m.precio_min, moneda, tasaUsd), moneda)}
+                    Lista desde {formatMoneda(convertirMoneda(m.precio_min, moneda, tasaUsd), moneda)}
                   </p>
                 ) : null}
               </div>

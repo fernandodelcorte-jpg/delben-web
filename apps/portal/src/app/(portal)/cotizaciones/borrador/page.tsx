@@ -9,6 +9,7 @@ import { useCarrito, calcularTotalesCotizacion } from '@/store/carrito'
 import type { ItemCarrito, ItemHerrajeCarrito, HerrajeAsociado, ItemEspecial } from '@/store/carrito'
 import { useAuth } from '@/components/providers/auth-provider'
 import { getCampanasActivas } from '@/lib/firestore/campanas'
+import { listarAjustesPar } from '@/lib/firestore/ajustes-par'
 import { getTasaUsdActual, getLogoDelben } from '@/lib/firestore/config'
 import { getDistribuidor } from '@/lib/firestore/distribuidores'
 import { SiglaFaltanteError } from '@/lib/firestore/cotizaciones'
@@ -65,6 +66,8 @@ export default function BorradorPage() {
   const cambiarCantidadEspecial = useCarrito((s) => s.cambiarCantidadEspecial)
   const guardar = useCarrito((s) => s.guardar)
   const setCampanas = useCarrito((s) => s.setCampanas)
+  const setAjustesPar = useCarrito((s) => s.setAjustesPar)
+  const [errorAjustesPar, setErrorAjustesPar] = useState(false)
   const setTasaUsd = useCarrito((s) => s.setTasaUsd)
   const actualizarCostosProyecto = useCarrito((s) => s.actualizarCostosProyecto)
   const distribuidorData = useCarrito((s) => s.distribuidorData)
@@ -105,14 +108,28 @@ export default function BorradorPage() {
     }
   }, [cotizacionInfo, router])
 
+  // Ajustes por par (rebanada B). NO se traga el error: sin los pares, en desarmado
+  // un baño con Magenta calcularía el 12% plano en vez del 25% del par y cobraría de
+  // menos sin que nadie lo note. Mientras falle, el carrito queda bloqueado.
+  const cargarAjustesPar = useCallback(() => {
+    setErrorAjustesPar(false)
+    listarAjustesPar()
+      .then((pares) => setAjustesPar(pares.filter((p) => p.activo)))
+      .catch((err) => {
+        console.error('[borrador] Error cargando ajustes por par:', err)
+        setErrorAjustesPar(true)
+      })
+  }, [setAjustesPar])
+
   useEffect(() => {
     getCampanasActivas().then(setCampanas).catch(() => {})
+    cargarAjustesPar()
     getTasaUsdActual().then(setTasaUsd).catch(() => {})
     getLogoDelben().then((url) => {
       setLogoDelben(url)
       if (url) urlADataUrl(url).then(setLogoDelbenData).catch(() => {})
     }).catch(() => {})
-  }, [setCampanas, setTasaUsd])
+  }, [setCampanas, cargarAjustesPar, setTasaUsd])
 
   useEffect(() => {
     if (!distribuidorId) return
@@ -186,6 +203,29 @@ export default function BorradorPage() {
   return (
     <>
       <div className="max-w-4xl animate-aparecer">
+
+      {/* Los ajustes por par no cargaron: sin ellos el cálculo en desarmado usaría el
+          ajuste plano de la subcategoría y cobraría de menos. Se bloquea agregar. */}
+      {errorAjustesPar && (
+        <div className="mb-6 flex items-start justify-between gap-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3">
+          <div>
+            <p className="text-sm font-semibold text-red-800">
+              No se pudieron cargar los ajustes por categoría
+            </p>
+            <p className="mt-0.5 text-xs text-red-700 leading-relaxed">
+              Sin ellos los precios en desarmado saldrían mal (el adicional por acabado no se
+              aplicaría). Agregar productos está bloqueado hasta que carguen.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={cargarAjustesPar}
+            className="tactil shrink-0 rounded-lg border border-red-300 bg-white px-3 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-100 transition-colors"
+          >
+            Reintentar
+          </button>
+        </div>
+      )}
       {/* Breadcrumb + contexto */}
       <div className="flex items-center justify-between gap-4 flex-wrap mb-8">
         <div className="flex items-center gap-3 min-w-0">

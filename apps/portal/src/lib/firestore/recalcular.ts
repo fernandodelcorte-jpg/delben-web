@@ -1,6 +1,7 @@
 import { getDistribuidor } from '@/lib/firestore/distribuidores'
 import { getSede } from '@/lib/firestore/sedes'
 import { getCampanasActivas } from '@/lib/firestore/campanas'
+import { listarAjustesPar } from '@/lib/firestore/ajustes-par'
 import { getTasaUsdActual } from '@/lib/firestore/config'
 import type {
   Cotizacion,
@@ -35,11 +36,15 @@ export async function recalcularCotizacion(
   cotizacion: Cotizacion,
   distribuidorId: string,
 ): Promise<RecalculoResult> {
-  const [dist, sede, campanasActivas, tasaUsd] = await Promise.all([
+  const [dist, sede, campanasActivas, tasaUsd, ajustesPar] = await Promise.all([
     getDistribuidor(distribuidorId),
     getSede(distribuidorId, cotizacion.sede_id),
     getCampanasActivas(),
     getTasaUsdActual(),
+    // SIN catch a propósito: si los pares no se pueden leer, el recálculo debe
+    // fallar visible, igual que si fallara la sede o las campañas. Tragarse el
+    // error devolvería el ajuste plano y cambiaría precios en silencio.
+    listarAjustesPar(),
   ])
   if (!dist) throw new Error('Distribuidor no encontrado')
   if (!sede) throw new Error('Sede no encontrada')
@@ -73,7 +78,7 @@ export async function recalcularCotizacion(
   }
 
   const items: ItemCarrito[] = await Promise.all(
-    cotizacion.items.map((snap) => recomputeItemModulo(snap, motorBase)),
+    cotizacion.items.map((snap) => recomputeItemModulo(snap, motorBase, ajustesPar)),
   )
 
   const itemsHerraje: ItemHerrajeCarrito[] = await Promise.all(

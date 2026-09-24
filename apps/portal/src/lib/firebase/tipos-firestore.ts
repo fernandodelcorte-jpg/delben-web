@@ -345,6 +345,13 @@ export interface ItemCotizacionSnapshot {
     profundidad: number
     cantidad: number
     observaciones: string
+    // Ajuste de acabado aplicado y su origen (rebanada B). OPCIONAL: los
+    // snapshots guardados antes no lo traen.
+    ajusteAcabado?: {
+      tipo_ajuste: 'descuento' | 'ninguno' | 'recargo'
+      ajuste_pct: number
+      origen: 'par' | 'subcategoria'
+    }
   }
   resultado: ResultadoSnapshot
   herrajesAsociados: HerrajeAsociadoSnapshot[]

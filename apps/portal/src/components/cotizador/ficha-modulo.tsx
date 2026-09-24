@@ -15,6 +15,7 @@ import {
 import { getPreciosModulo, getVariantesModulo, buscarAccesorios } from '@/lib/firestore/modulos'
 import { formatMoneda, monedaDeSede } from '@/lib/datos-demo'
 import { convertirMoneda } from '@/lib/catalogo-precios'
+import { resolverLineaAcabado, etiquetaAjuste } from '@/lib/ajuste-acabado'
 import type {
   TipoEstructura,
   TipoFachada,
@@ -33,6 +34,8 @@ export function FichaModulo() {
   const cerrarFicha = useCarrito((s) => s.cerrarFicha)
   const agregarItem = useCarrito((s) => s.agregarItem)
   const cotizacionInfo = useCarrito((s) => s.cotizacionInfo)
+  const ajustesPar = useCarrito((s) => s.ajustesPar)
+  const ajustesParCargados = useCarrito((s) => s.ajustesParCargados)
   const sedeData = useCarrito((s) => s.sedeData)
   const tasaUsd = useCarrito((s) => s.tasaUsd)
   // Precio de herraje del catálogo (precio_cop): CRUDO, ÷ tasa en exportación.
@@ -329,6 +332,8 @@ export function FichaModulo() {
 
   const listo =
     !cargandoCatalogo &&
+    // Sin los pares cargados el ajuste de acabado en desarmado sería el plano.
+    ajustesParCargados &&
     hayVarianteSeleccionada &&
     !!precioSeleccionado &&
     (!requiereFachada || (!!subcategoriaId && !!acabadoId)) &&
@@ -571,6 +576,13 @@ export function FichaModulo() {
               </p>
             )}
 
+            {!ajustesParCargados && (
+              <p className="-mt-2 text-xs text-amber-700">
+                Cargando los ajustes por categoría… sin ellos el precio en desarmado no sería el
+                correcto.
+              </p>
+            )}
+
             {/* Subcategoría */}
             {requiereFachada && subcategorias.length > 0 && (
               <Campo label="Subcategoría de acabado">
@@ -579,11 +591,18 @@ export function FichaModulo() {
                   onChange={setSubcategoriaId}
                   options={subcategorias.map((s) => ({
                     value: s.id,
+                    // El % mostrado es el que se aplicará: en desarmado, el del par
+                    // (categoría×subcategoría) cuando exista.
                     label:
                       s.nombre +
-                      (s.tipo_ajuste !== 'ninguno'
-                        ? ` (${s.tipo_ajuste === 'recargo' ? '+' : '−'}${s.ajuste_pct}%)`
-                        : ''),
+                      etiquetaAjuste(
+                        resolverLineaAcabado(
+                          s,
+                          moduloActual?.categoria_id ?? '',
+                          cotizacionInfo?.modalidad ?? 'desarmado',
+                          ajustesPar,
+                        ),
+                      ),
                   }))}
                 />
               </Campo>

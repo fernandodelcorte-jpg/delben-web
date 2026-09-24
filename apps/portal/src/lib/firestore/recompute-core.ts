@@ -33,6 +33,8 @@ import type {
   ItemHerraCotizacionSnapshot,
 } from '@/lib/firebase/tipos-firestore'
 import { getUniversoParaModalidad } from '@/lib/firebase/tipos-firestore'
+import type { AjustePar } from '@/lib/firebase/tipos-firestore'
+import { resolverLineaAcabado, aLineaAcabado } from '@/lib/ajuste-acabado'
 import type {
   ItemCarrito,
   ItemHerrajeCarrito,
@@ -174,9 +176,14 @@ export function buildHerrajeCarritoStub(snap: ItemHerraCotizacionSnapshot): Item
 // Re-lee el catálogo del módulo y corre el motor. Ítems sin IDs o con docs faltantes
 // conservan su resultado original (stub). La modalidad para el precio de herrajes sale
 // de motorBase.modelo (idéntico a la modalidad de la cotización).
+// `ajustesPar` es OBLIGATORIO (rebanada B): sin él, un recálculo en desarmado
+// perdería el ajuste del par y devolvería el plano de la subcategoría, cambiando
+// precios en silencio. TypeScript obliga a cargarlos. No va dentro de MotorBase:
+// eso es el ItemInput del motor y el motor no sabe de pares.
 export async function recomputeItemModulo(
   snap: ItemCotizacionSnapshot,
   motorBase: MotorBase,
+  ajustesPar: AjustePar[],
 ): Promise<ItemCarrito> {
   const { tipoEstructuraId, tipoFachadaId, subcategoriaId } = snap.config
 
@@ -209,6 +216,14 @@ export async function recomputeItemModulo(
   if (!categoriaDoc.exists()) return buildItemCarritoStub(snap)
   const catData = categoriaDoc.data() as CategoriaDoc
 
+  // Mismo criterio que el carrito: en desarmado manda el par si existe.
+  const ajusteAcabado = resolverLineaAcabado(
+    subcat,
+    modulo.categoria_id,
+    motorBase.modelo,
+    ajustesPar,
+  )
+
   const nuevoResultado = calcularItem({
     precio_base_cop: precio_cop,
     cantidad: snap.config.cantidad,
@@ -217,11 +232,7 @@ export async function recomputeItemModulo(
       id: modulo.categoria_id,
       desc_base_pct: catData.desc_desarmado_base_pct,
     },
-    linea_acabado: {
-      id: subcat.id,
-      tipo_ajuste: subcat.tipo_ajuste,
-      ajuste_pct: subcat.ajuste_pct,
-    },
+    linea_acabado: aLineaAcabado(ajusteAcabado),
     ...motorBase,
   })
 
@@ -269,6 +280,11 @@ export async function recomputeItemModulo(
       profundidad: snap.config.profundidad,
       cantidad: snap.config.cantidad,
       observaciones: snap.config.observaciones,
+      ajusteAcabado: {
+        tipo_ajuste: ajusteAcabado.tipo_ajuste,
+        ajuste_pct: ajusteAcabado.ajuste_pct,
+        origen: ajusteAcabado.origen,
+      },
     },
     subcategoria: subcat,
     resultado: nuevoResultado,

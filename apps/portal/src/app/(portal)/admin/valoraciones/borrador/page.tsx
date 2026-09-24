@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useEffect, useState, useCallback } from 'react'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 import { Plus, Minus, Trash, CaretDown, CaretUp, FloppyDisk, CircleNotch, PencilSimple, Sparkle } from '@phosphor-icons/react'
@@ -8,6 +8,7 @@ import { useCarrito } from '@/store/carrito'
 import type { ItemCarrito, ItemHerrajeCarrito, HerrajeAsociado, ItemEspecial } from '@/store/carrito'
 import { useAuth } from '@/components/providers/auth-provider'
 import { getCampanasActivas } from '@/lib/firestore/campanas'
+import { listarAjustesPar } from '@/lib/firestore/ajustes-par'
 import { getTasaUsdActual } from '@/lib/firestore/config'
 import { BuscadorModulos } from '@/components/cotizador/buscador-modulos'
 import { FichaModulo } from '@/components/cotizador/ficha-modulo'
@@ -32,6 +33,8 @@ export default function ValoracionBorradorPage() {
   const guardarValoracion = useCarrito((s) => s.guardarValoracion)
   const actualizarNumeroOp = useCarrito((s) => s.actualizarNumeroOp)
   const setCampanas = useCarrito((s) => s.setCampanas)
+  const setAjustesPar = useCarrito((s) => s.setAjustesPar)
+  const [errorAjustesPar, setErrorAjustesPar] = useState(false)
   const setTasaUsd = useCarrito((s) => s.setTasaUsd)
   const itemsEspeciales = useCarrito((s) => s.itemsEspeciales)
   const eliminarEspecial = useCarrito((s) => s.eliminarEspecial)
@@ -47,10 +50,23 @@ export default function ValoracionBorradorPage() {
     }
   }, [cotizacionInfo, router])
 
+  // Ajustes por par (rebanada B). Facturación valora con el mismo `agregarItem` que
+  // el comercial, así que aquí aplica el mismo bloqueo: sin pares no se calcula.
+  const cargarAjustesPar = useCallback(() => {
+    setErrorAjustesPar(false)
+    listarAjustesPar()
+      .then((pares) => setAjustesPar(pares.filter((p) => p.activo)))
+      .catch((err) => {
+        console.error('[valoración borrador] Error cargando ajustes por par:', err)
+        setErrorAjustesPar(true)
+      })
+  }, [setAjustesPar])
+
   useEffect(() => {
     getCampanasActivas().then(setCampanas).catch(() => {})
+    cargarAjustesPar()
     getTasaUsdActual().then(setTasaUsd).catch(() => {})
-  }, [setCampanas, setTasaUsd])
+  }, [setCampanas, cargarAjustesPar, setTasaUsd])
 
   if (!cotizacionInfo) return null
 
@@ -145,6 +161,29 @@ export default function ValoracionBorradorPage() {
 
       {/* Contenido */}
       <div className="mx-auto max-w-4xl px-6 py-8">
+        {/* Los ajustes por par no cargaron: sin ellos el cálculo en desarmado usaría el
+            ajuste plano de la subcategoría. Se bloquea agregar hasta reintentar. */}
+        {errorAjustesPar && (
+          <div className="mb-8 flex items-start justify-between gap-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3">
+            <div>
+              <p className="text-sm font-semibold text-red-800">
+                No se pudieron cargar los ajustes por categoría
+              </p>
+              <p className="mt-0.5 text-xs text-red-700 leading-relaxed">
+                Sin ellos el costo Delben en desarmado saldría mal (el adicional por acabado no se
+                aplicaría). Agregar productos está bloqueado hasta que carguen.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={cargarAjustesPar}
+              className="tactil shrink-0 rounded-lg border border-red-300 bg-white px-3 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-100 transition-colors"
+            >
+              Reintentar
+            </button>
+          </div>
+        )}
+
         {/* Número de OP (interno Delben) — editable durante la valoración */}
         <div className="mb-8 rounded-xl border border-stone-200 bg-white px-5 py-4">
           <label className="block text-xs font-semibold text-stone-500 uppercase tracking-wider mb-2">

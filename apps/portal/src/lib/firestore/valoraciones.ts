@@ -57,6 +57,9 @@ function serializarItems(items: ItemCarrito[]): ValoracionItemSnapshot[] {
       profundidad: item.config.profundidad,
       cantidad: item.config.cantidad,
       observaciones: item.config.observaciones,
+      // Solo si existe: Firestore rechaza `undefined` y los ítems de snapshots
+      // viejos rehidratados no lo traen.
+      ...(item.config.ajusteAcabado ? { ajusteAcabado: item.config.ajusteAcabado } : {}),
     },
     resultado: resultadoCosto(item.resultado),
     herrajesAsociados: item.herrajesAsociados.map((h) => ({
