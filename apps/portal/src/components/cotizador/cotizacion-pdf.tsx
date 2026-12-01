@@ -2,6 +2,7 @@
 
 import { Document, Page, Text, View, Image, StyleSheet } from '@react-pdf/renderer'
 import { formatMoneda } from '@/lib/datos-demo'
+import { calcularTotalesCotizacionDoc } from '@/lib/pdf-helpers'
 import type { ItemPDF, HerrajePDF, EspecialPDF, InfoPDF } from '@/lib/pdf-helpers'
 
 const s = StyleSheet.create({
@@ -177,34 +178,14 @@ export function CotizacionPDF({ info, items, herrajesSueltos = [], especiales = 
   const moneda = info.moneda
   const fmt = (n: number) => formatMoneda(n, moneda)
 
-  const totalModulos = items.reduce((s, i) => s + i.precioSubtotal, 0)
-  const totalHerrajesAsoc = items.reduce(
-    (s, i) => s + i.herrajes.reduce((hs, h) => hs + h.precioSubtotal, 0),
-    0,
+  // Total canónico (idéntico a calcularTotalesCotizacion() del carrito) e IVA real de
+  // los renglones. Fuente única compartida con el Excel.
+  const { subtotalSinIva, ivaTotal, ivaPct, total } = calcularTotalesCotizacionDoc(
+    items,
+    herrajesSueltos,
+    especiales,
+    info,
   )
-  const totalHerrajesSueltos = herrajesSueltos.reduce((s, h) => s + h.precioSubtotal, 0)
-  const totalEspeciales = especiales.reduce((s, e) => s + e.precioSubtotal, 0)
-  const transporteFijo = info.transporteFijo ?? 0
-  const instalacionFija = info.instalacionFija ?? 0
-  // Total canónico: idéntico a calcularTotalesCotizacion() del carrito.
-  const total =
-    totalModulos +
-    totalHerrajesAsoc +
-    totalHerrajesSueltos +
-    totalEspeciales +
-    transporteFijo +
-    instalacionFija
-
-  // IVA real de TODOS los renglones (los fijos no llevan IVA). El % se deriva de la
-  // base gravada (renglones sin IVA), no del país: en exportación con IVA de sede
-  // mostrará ese %, y donde el IVA es 0 no se muestra la línea.
-  const ivaTotal =
-    items.reduce((s, i) => s + i.ivaSubtotal + i.herrajes.reduce((hs, h) => hs + h.ivaSubtotal, 0), 0) +
-    herrajesSueltos.reduce((s, h) => s + h.ivaSubtotal, 0) +
-    especiales.reduce((s, e) => s + e.ivaSubtotal, 0)
-  const subtotalSinIva = total - ivaTotal
-  const baseGravada = total - transporteFijo - instalacionFija - ivaTotal
-  const ivaPct = baseGravada > 0 ? Math.round((ivaTotal / baseGravada) * 100) : 0
 
   const fecha = info.fecha.toLocaleDateString('es-CO', {
     year: 'numeric',

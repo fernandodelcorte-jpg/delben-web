@@ -16,6 +16,9 @@ import { SiglaFaltanteError } from '@/lib/firestore/cotizaciones'
 import { BuscadorModulos } from '@/components/cotizador/buscador-modulos'
 import { FichaModulo } from '@/components/cotizador/ficha-modulo'
 import { ModuloImagen } from '@/components/cotizador/modulo-imagen'
+import { CotizacionExcelButton } from '@/components/cotizador/cotizacion-excel-button'
+import { OrdenCompraExcelButton } from '@/components/cotizador/orden-compra-excel-button'
+import { puedeVerCostoDelben } from '@delben/firebase'
 import { formatMoneda, monedaDeSede } from '@/lib/datos-demo'
 import {
   itemCarritoToPDF,
@@ -98,6 +101,10 @@ export default function BorradorPage() {
   }
 
   const puedeVerCosto = rol !== 'distribuidor_comercial'
+  // Excel: allowlist explícita (con rol cargado). Cotización cliente NUNCA para
+  // delben_facturacion; orden de compra solo para roles que ven costo Delben.
+  const puedeExcelCotizacion = !!rol && rol !== 'delben_facturacion'
+  const puedeExcelOrdenCompra = !!rol && puedeVerCostoDelben(rol)
   // Moneda de la sede: COP en Colombia, USD en exportación. Única para TODA la
   // pantalla (montos en vivo) y para los PDFs. Se deriva con el helper compartido.
   const moneda = monedaDeSede(sedeData?.pais)
@@ -457,6 +464,24 @@ export default function BorradorPage() {
                     herrajesSueltos={itemsHerraje.map(herrajeCarritoToPDF)}
                     especiales={itemsEspeciales.map(especialCarritoToPDF)}
                     distribuidorNombre={distribuidorData?.nombre}
+                  />
+                )}
+                {puedeExcelCotizacion && (
+                  <CotizacionExcelButton
+                    info={cotizacionInfoToInfoPDF(cotizacionInfo, { moneda, distribuidorNombre: distribuidorData?.nombre })}
+                    items={items.map(itemCarritoToPDF)}
+                    herrajesSueltos={itemsHerraje.map(herrajeCarritoToPDF)}
+                    especiales={itemsEspeciales.map(especialCarritoToPDF)}
+                    identificador={cotizacionGuardadaId ?? 'borrador'}
+                  />
+                )}
+                {puedeExcelOrdenCompra && (
+                  <OrdenCompraExcelButton
+                    info={cotizacionInfoToInfoPDF(cotizacionInfo, { moneda, distribuidorNombre: distribuidorData?.nombre })}
+                    items={items.map(itemCarritoToPDF)}
+                    herrajesSueltos={itemsHerraje.map(herrajeCarritoToPDF)}
+                    especiales={itemsEspeciales.map(especialCarritoToPDF)}
+                    identificador={cotizacionGuardadaId ?? 'borrador'}
                   />
                 )}
                 <button

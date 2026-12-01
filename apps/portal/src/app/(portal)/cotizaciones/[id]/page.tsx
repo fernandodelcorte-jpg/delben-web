@@ -16,6 +16,9 @@ import { getLogoDelben } from '@/lib/firestore/config'
 import { formatCOP } from '@/lib/datos-demo'
 import { itemSnapshotToPDF, herrajeSnapshotToPDF, especialSnapshotToPDF, urlADataUrl } from '@/lib/pdf-helpers'
 import { getUniversoParaModalidad } from '@/lib/firebase/tipos-firestore'
+import { CotizacionExcelButton } from '@/components/cotizador/cotizacion-excel-button'
+import { OrdenCompraExcelButton } from '@/components/cotizador/orden-compra-excel-button'
+import { puedeVerCostoDelben } from '@delben/firebase'
 import type {
   Cotizacion,
   Distribuidor,
@@ -88,6 +91,10 @@ function CotizacionDetalleContent() {
   const [expandidos, setExpandidos] = useState<Set<number>>(new Set())
 
   const puedeVerCosto = rol !== 'distribuidor_comercial'
+  // Excel: allowlist explícita (con rol cargado). Cotización cliente NUNCA para
+  // delben_facturacion; orden de compra solo para roles que ven costo Delben.
+  const puedeExcelCotizacion = !!rol && rol !== 'delben_facturacion'
+  const puedeExcelOrdenCompra = !!rol && puedeVerCostoDelben(rol)
 
   useEffect(() => {
     if (cargandoAuth || !distribuidorId) return
@@ -509,6 +516,24 @@ function CotizacionDetalleContent() {
                     herrajesSueltos={herrajesSueltosPDF}
                     especiales={especialesPDF}
                     distribuidorNombre={distribuidor?.nombre}
+                  />
+                )}
+                {puedeExcelCotizacion && (
+                  <CotizacionExcelButton
+                    info={infoParaPDF}
+                    items={itemsPDF}
+                    herrajesSueltos={herrajesSueltosPDF}
+                    especiales={especialesPDF}
+                    identificador={cotizacion.numero_consecutivo ?? id}
+                  />
+                )}
+                {puedeExcelOrdenCompra && (
+                  <OrdenCompraExcelButton
+                    info={infoParaPDF}
+                    items={itemsPDF}
+                    herrajesSueltos={herrajesSueltosPDF}
+                    especiales={especialesPDF}
+                    identificador={cotizacion.numero_consecutivo ?? id}
                   />
                 )}
               </div>

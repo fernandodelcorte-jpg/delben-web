@@ -2,6 +2,7 @@
 
 import { Document, Page, Text, View, Image, StyleSheet } from '@react-pdf/renderer'
 import { formatMoneda } from '@/lib/datos-demo'
+import { calcularTotalOrdenCompraDoc } from '@/lib/pdf-helpers'
 import type { ItemPDF, HerrajePDF, EspecialPDF, InfoPDF } from '@/lib/pdf-helpers'
 
 const s = StyleSheet.create({
@@ -233,16 +234,9 @@ export function OrdenCompraPDF({ info, items, herrajesSueltos, especiales = [], 
   const moneda = info.moneda
   const fmt = (n: number) => formatMoneda(n, moneda)
 
-  const totalModulos = items.reduce((s, i) => s + i.costoSubtotal, 0)
-  const totalHerrajesAsociados = items.reduce(
-    (s, i) => s + i.herrajes.reduce((hs, h) => hs + h.costoSubtotal, 0),
-    0,
-  )
-  const totalHerrajesSueltos = herrajesSueltos.reduce((s, h) => s + h.costoSubtotal, 0)
-  const totalEspeciales = especiales.reduce((s, e) => s + e.costoSubtotal, 0)
   // Costo de fábrica al distribuidor: NO incluye transporte/instalación fijos
-  // (esos son costos propios del distribuidor, no de Delben).
-  const totalCosto = totalModulos + totalHerrajesAsociados + totalHerrajesSueltos + totalEspeciales
+  // (esos son costos propios del distribuidor, no de Delben). Fuente única compartida con el Excel.
+  const totalCosto = calcularTotalOrdenCompraDoc(items, herrajesSueltos, especiales)
   // La orden de compra NUNCA lleva IVA (ni Colombia ni exportación) — es el costo de
   // fábrica Delben al distribuidor. Subtotal = Total, sin línea de IVA, igual para ambos países.
 

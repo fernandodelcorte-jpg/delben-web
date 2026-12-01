@@ -890,6 +890,61 @@ filtre por rol. Ver §1 y bitácora 2026-06-04.
 > cada vez que se implemente o corrija algo importante: fecha, qué cambió, archivos.
 > Antes vivía en la sección "Actualizaciones" de `README.md`; se consolidó aquí.
 
+### 2026-12-01 — Exportar a Excel la cotización cliente y la orden de compra
+
+Junto a cada botón PDF hay ahora un botón **Excel** (.xlsx pensado para trabajar con los datos, no
+para presentarlos). Se genera en el cliente con `exceljs`, que se carga con `import()` dinámico al
+hacer clic, así que no entra al bundle inicial. No toca el motor.
+
+- **Fuente de datos:** los mismos tipos normalizados del PDF (`ItemPDF`/`HerrajePDF`/`EspecialPDF`/
+  `InfoPDF`) y sus conversores. No se recalcula nada. Los totales salen de dos funciones nuevas en
+  `pdf-helpers.ts` (`calcularTotalesCotizacionDoc`, `calcularTotalOrdenCompraDoc`), que **ahora usan
+  también los dos PDFs**: es un refactor puro con la misma fórmula, y deja una única fuente para el
+  bloque de totales.
+- **Formato:** una hoja. En las filas 1-6 van N.º, distribuidor, cliente, proyecto, modalidad y moneda, con la fecha en D1/E1
+  como fecha real. Desde la fila 8, la tabla tiene encabezado congelado, autofiltro y una fila por renglón;
+  la columna `Tipo` distingue Módulo, Herraje asociado (con `Módulo padre`), Herraje suelto, Mueble especial
+  y Herraje de especial. En la cotización hay además Transporte fijo e Instalación fija. Los importes
+  se escriben como `number`, con formato de moneda (COP sin decimales, USD con 2). Los totales
+  son los mismos que en el PDF: la cotización muestra Subtotal sin IVA, IVA n% y Total (sin IVA,
+  solo Total); la orden de compra muestra Subtotal y Total, SIN IVA siempre. El nombre del archivo es
+  `{numero_consecutivo|id}_{proyecto}_{Cotizacion|OrdenCompra}.xlsx`, con los caracteres saneados.
+- **Regla de oro #2:** la cotización cliente pasa primero por `aEntradaCotizacionExcel`, una lista
+  blanca campo a campo. Con eso, la función que escribe el Excel no recibe ningún campo de costo, ni
+  en el tipo ni en runtime (hay un test que lo verifica). Las condiciones de rol usan allowlist con el
+  rol ya cargado:
+  `Cotización Excel` = `rol && rol !== 'delben_facturacion'`; `Orden de compra Excel` =
+  `rol && puedeVerCostoDelben(rol)` (nunca `distribuidor_comercial`). **Hereda la deuda §1** y no la cierra.
+- **Hallazgos sin corregir (reportados):** (a) `Cotización PDF` no tiene ninguna condición de rol, y
+  el store `delben-carrito` lo comparten valoraciones y cotizaciones. Si `delben_facturacion` tiene
+  una valoración abierta y entra por URL a `/cotizaciones/borrador`, puede descargar el PDF con el
+  precio de venta. (b) `puedeVerCosto = rol !== 'distribuidor_comercial'` vale `true` mientras `rol` es
+  `null` (cargando), así que el botón de orden de compra PDF puede aparecer un instante antes de que
+  cargue el rol. (c) La vista admin `admin/cotizaciones/[distribuidorId]/[id]` no tiene PDFs, así que
+  tampoco tiene Excel.
+- **Campos que no existen en los tipos normalizados (no se inventaron):** dimensiones del módulo y
+  acabado/fachada por separado (solo existe `configLinea`; en los especiales esa línea ya incluye
+  las medidas); nombre de la sede; código del módulo en las cotizaciones guardadas. Este último se
+  verificó: el snapshot NO lo persiste (`serializarItems` solo guarda `modulo_id/nombre/tipologia`),
+  así que no es culpa del conversor. Por la misma razón, al reabrir una cotización en el borrador,
+  `codigo_excel` vuelve a quedar en `''`. Persistirlo afectaría solo a las cotizaciones nuevas y
+  queda pendiente de decisión; unitario de herrajes y especiales (solo existe el
+  subtotal, así que esa celda queda vacía, igual que en el PDF de la orden de compra). La
+  cotización cliente en Excel **sí muestra importes por renglón**, aunque el PDF no los muestra.
+- `vitest.config.ts`: se añadió el alias `@` para poder importar `calcularTotalesCotizacion` desde los tests.
+- Archivos: `lib/excel/{comun,cotizacion-excel,orden-compra-excel,descargar}.ts`,
+  `lib/excel/excel-documentos.test.ts`, `lib/pdf-helpers.ts`,
+  `components/cotizador/{excel-boton-base,cotizacion-excel-button,orden-compra-excel-button,
+  cotizacion-pdf,orden-compra-pdf}.tsx`, `cotizaciones/{borrador,[id]}/page.tsx`, `vitest.config.ts`.
+
+- **No-regresión de los PDFs:** `lib/pdf-helpers.test.ts` copia literalmente las fórmulas de totales
+  que tenían antes los dos PDFs y exige que las funciones nuevas den el mismo resultado exacto (`toEqual`
+  y `toBe`, sin aproximaciones) en 500 casos aleatorios con decimales. El orden de suma del IVA se
+  mantuvo igual que antes, para que el resultado coincida bit a bit.
+
+`tsc` limpio sin `any`. `packages/core` pasa 7/7 y no se tocó. `apps/portal` pasa 38/38 (13 tests nuevos).
+**Sin probar en el navegador.**
+
 ### 2026-09-24 — P2b: precio en vivo en el panel "Agregar producto"
 
 **Síntoma reportado por los comerciales:** al cambiar la subcategoría a Magenta "no se actualiza el

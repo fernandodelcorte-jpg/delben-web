@@ -335,3 +335,58 @@ export function cotizacionInfoToInfoPDF(
     logoDelbenUrl: opts?.logoDelbenUrl,
   }
 }
+
+// ─── Totales canónicos de los documentos (PDF y Excel usan ESTAS funciones) ──
+// Fuente única para que el bloque de totales del PDF y del Excel sea idéntico.
+// Solo leen campos de precio (cotización) o de costo (orden de compra).
+
+type ConPrecio = { precioSubtotal: number; ivaSubtotal: number }
+
+export type TotalesCotizacionDoc = {
+  subtotalSinIva: number
+  ivaTotal: number
+  ivaPct: number
+  total: number
+}
+
+export function calcularTotalesCotizacionDoc(
+  items: (ConPrecio & { herrajes: ConPrecio[] })[],
+  herrajesSueltos: ConPrecio[],
+  especiales: ConPrecio[],
+  fijos: { transporteFijo?: number; instalacionFija?: number },
+): TotalesCotizacionDoc {
+  const sumar = (xs: ConPrecio[], campo: keyof ConPrecio) => xs.reduce((s, x) => s + x[campo], 0)
+  const transporteFijo = fijos.transporteFijo ?? 0
+  const instalacionFija = fijos.instalacionFija ?? 0
+  // Total canónico: idéntico a calcularTotalesCotizacion() del carrito.
+  const total =
+    sumar(items, 'precioSubtotal') +
+    items.reduce((s, i) => s + sumar(i.herrajes, 'precioSubtotal'), 0) +
+    sumar(herrajesSueltos, 'precioSubtotal') +
+    sumar(especiales, 'precioSubtotal') +
+    transporteFijo +
+    instalacionFija
+  // IVA real de TODOS los renglones (los fijos no llevan IVA). El % se deriva de la
+  // base gravada (renglones sin IVA), no del país.
+  // (Mismo orden de suma que la versión previa del PDF: resultado idéntico bit a bit.)
+  const ivaTotal =
+    items.reduce((s, i) => s + i.ivaSubtotal + sumar(i.herrajes, 'ivaSubtotal'), 0) +
+    sumar(herrajesSueltos, 'ivaSubtotal') +
+    sumar(especiales, 'ivaSubtotal')
+  const baseGravada = total - transporteFijo - instalacionFija - ivaTotal
+  const ivaPct = baseGravada > 0 ? Math.round((ivaTotal / baseGravada) * 100) : 0
+  return { subtotalSinIva: total - ivaTotal, ivaTotal, ivaPct, total }
+}
+
+type ConCosto = { costoSubtotal: number }
+
+// Orden de compra: costo Delben SIN IVA (Colombia y exportación). No incluye
+// transporte/instalación fijos (son costos propios del distribuidor).
+export function calcularTotalOrdenCompraDoc(
+  items: (ConCosto & { herrajes: ConCosto[] })[],
+  herrajesSueltos: ConCosto[],
+  especiales: ConCosto[],
+): number {
+  const sumar = (xs: ConCosto[]) => xs.reduce((s, x) => s + x.costoSubtotal, 0)
+  return sumar(items) + items.reduce((s, i) => s + sumar(i.herrajes), 0) + sumar(herrajesSueltos) + sumar(especiales)
+}
