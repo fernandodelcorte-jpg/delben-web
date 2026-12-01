@@ -101,10 +101,12 @@ export default function BorradorPage() {
   }
 
   const puedeVerCosto = rol !== 'distribuidor_comercial'
-  // Excel: allowlist explícita (con rol cargado). Cotización cliente NUNCA para
-  // delben_facturacion; orden de compra solo para roles que ven costo Delben.
-  const puedeExcelCotizacion = !!rol && rol !== 'delben_facturacion'
-  const puedeExcelOrdenCompra = !!rol && puedeVerCostoDelben(rol)
+  // Documentos (PDF y Excel): allowlist explícita con el rol YA cargado (mientras
+  // rol es null no se muestra nada). Cotización cliente NUNCA para delben_facturacion
+  // (no ve precio de venta); orden de compra solo para roles que ven costo Delben
+  // (nunca distribuidor_comercial). Es visual/de ruta: la deuda §1 sigue abierta.
+  const puedeDocCotizacion = !!rol && rol !== 'delben_facturacion'
+  const puedeDocOrdenCompra = !!rol && puedeVerCostoDelben(rol)
   // Moneda de la sede: COP en Colombia, USD en exportación. Única para TODA la
   // pantalla (montos en vivo) y para los PDFs. Se deriva con el helper compartido.
   const moneda = monedaDeSede(sedeData?.pais)
@@ -114,6 +116,14 @@ export default function BorradorPage() {
       router.replace('/cotizaciones/nueva')
     }
   }, [cotizacionInfo, router])
+
+  // delben_facturacion no cotiza ni ve precio de venta: el carrito persistido es el
+  // mismo que el de valoraciones, así que sin este corte podría ver la cotización
+  // cliente de su valoración abierta entrando por URL. Se le devuelve a valoraciones.
+  const esFacturacion = rol === 'delben_facturacion'
+  useEffect(() => {
+    if (esFacturacion) router.replace('/admin/valoraciones')
+  }, [esFacturacion, router])
 
   // Ajustes por par (rebanada B). NO se traga el error: sin los pares, en desarmado
   // un baño con Magenta calcularía el 12% plano en vez del 25% del par y cobraría de
@@ -147,7 +157,7 @@ export default function BorradorPage() {
     }).catch(() => {})
   }, [distribuidorId])
 
-  if (!cotizacionInfo) return null
+  if (!cotizacionInfo || esFacturacion) return null
 
   // Total canónico: misma función que usa guardar() y los PDFs. Incluye
   // muebles especiales + transporte/instalación fijos.
@@ -441,18 +451,20 @@ export default function BorradorPage() {
             {/* Totales cliente + PDF + guardar */}
             <div className="flex items-end justify-between gap-6 flex-wrap">
               <div className="flex items-center gap-3 flex-wrap">
-                <CotizacionPDFButton
-                  info={cotizacionInfoToInfoPDF(cotizacionInfo, {
-                    logoDistribuidorUrl: logoDistribuidorData,
-                    logoDelbenUrl: logoDelbenData,
-                    moneda,
-                    distribuidorNombre: distribuidorData?.nombre,
-                  })}
-                  items={items.map(itemCarritoToPDF)}
-                  herrajesSueltos={itemsHerraje.map(herrajeCarritoToPDF)}
-                  especiales={itemsEspeciales.map(especialCarritoToPDF)}
-                />
-                {puedeVerCosto && (
+                {puedeDocCotizacion && (
+                  <CotizacionPDFButton
+                    info={cotizacionInfoToInfoPDF(cotizacionInfo, {
+                      logoDistribuidorUrl: logoDistribuidorData,
+                      logoDelbenUrl: logoDelbenData,
+                      moneda,
+                      distribuidorNombre: distribuidorData?.nombre,
+                    })}
+                    items={items.map(itemCarritoToPDF)}
+                    herrajesSueltos={itemsHerraje.map(herrajeCarritoToPDF)}
+                    especiales={itemsEspeciales.map(especialCarritoToPDF)}
+                  />
+                )}
+                {puedeDocOrdenCompra && (
                   <OrdenCompraPDFButton
                     info={cotizacionInfoToInfoPDF(cotizacionInfo, {
                       logoDistribuidorUrl: logoDistribuidorData,
@@ -466,7 +478,7 @@ export default function BorradorPage() {
                     distribuidorNombre={distribuidorData?.nombre}
                   />
                 )}
-                {puedeExcelCotizacion && (
+                {puedeDocCotizacion && (
                   <CotizacionExcelButton
                     info={cotizacionInfoToInfoPDF(cotizacionInfo, { moneda, distribuidorNombre: distribuidorData?.nombre })}
                     items={items.map(itemCarritoToPDF)}
@@ -475,7 +487,7 @@ export default function BorradorPage() {
                     identificador={cotizacionGuardadaId ?? 'borrador'}
                   />
                 )}
-                {puedeExcelOrdenCompra && (
+                {puedeDocOrdenCompra && (
                   <OrdenCompraExcelButton
                     info={cotizacionInfoToInfoPDF(cotizacionInfo, { moneda, distribuidorNombre: distribuidorData?.nombre })}
                     items={items.map(itemCarritoToPDF)}

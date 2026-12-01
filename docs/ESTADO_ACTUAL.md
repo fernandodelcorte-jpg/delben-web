@@ -890,6 +890,28 @@ filtre por rol. Ver §1 y bitácora 2026-06-04.
 > cada vez que se implemente o corrija algo importante: fecha, qué cambió, archivos.
 > Antes vivía en la sección "Actualizaciones" de `README.md`; se consolidó aquí.
 
+### 2026-12-01 — Seguridad (visual/de ruta): visibilidad por rol de los PDFs
+
+Corrige los hallazgos (a) y (b) de la entrada siguiente (Excel).
+- **Una sola condición por documento, igual para PDF y Excel**, en `cotizaciones/{borrador,[id]}/page.tsx`.
+  Es una lista de roles permitidos y exige que el rol ya esté cargado (mientras `rol` es `null` no se
+  muestra nada):
+  - `puedeDocCotizacion = rol && rol !== 'delben_facturacion'`: "Cotización PDF" ya no se le muestra
+    a facturación.
+  - `puedeDocOrdenCompra = rol && puedeVerCostoDelben(rol)`: sustituye a `rol !== 'distribuidor_comercial'`
+    en "Orden de compra PDF", así el botón ya no aparece mientras carga el rol.
+- **`/cotizaciones/borrador` bloquea a `delben_facturacion`:** no renderiza nada y redirige a
+  `/admin/valoraciones`. Así facturación ya no ve la cotización cliente de su valoración abierta a
+  través del carrito persistido, que es compartido.
+- **Esto es solo visual/de ruta: la deuda §1 sigue abierta.** El snapshot con `costo_delben` sigue
+  siendo legible por el comercial en Firestore, y el carrito persistido conserva el precio de venta en
+  el localStorage de facturación.
+- **Pendiente, fuera del alcance de este cambio:** la variable `puedeVerCosto = rol !== 'distribuidor_comercial'`
+  se sigue usando en los bloques de costo de la UI del borrador y del detalle (desglose, resumen,
+  costos fijos). Tiene la misma ventana mientras `rol` es `null`. No se cambió porque el encargo se
+  limitaba a los PDFs.
+- Archivos: `cotizaciones/borrador/page.tsx`, `cotizaciones/[id]/page.tsx`. tsc, 7/7 core, 38/38 portal, `next build` OK.
+
 ### 2026-12-01 — Exportar a Excel la cotización cliente y la orden de compra
 
 Junto a cada botón PDF hay ahora un botón **Excel** (.xlsx pensado para trabajar con los datos, no

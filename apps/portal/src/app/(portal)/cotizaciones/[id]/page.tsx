@@ -91,10 +91,12 @@ function CotizacionDetalleContent() {
   const [expandidos, setExpandidos] = useState<Set<number>>(new Set())
 
   const puedeVerCosto = rol !== 'distribuidor_comercial'
-  // Excel: allowlist explícita (con rol cargado). Cotización cliente NUNCA para
-  // delben_facturacion; orden de compra solo para roles que ven costo Delben.
-  const puedeExcelCotizacion = !!rol && rol !== 'delben_facturacion'
-  const puedeExcelOrdenCompra = !!rol && puedeVerCostoDelben(rol)
+  // Documentos (PDF y Excel): allowlist explícita con el rol YA cargado (mientras
+  // rol es null no se muestra nada). Cotización cliente NUNCA para delben_facturacion
+  // (no ve precio de venta); orden de compra solo para roles que ven costo Delben
+  // (nunca distribuidor_comercial). Es visual/de ruta: la deuda §1 sigue abierta.
+  const puedeDocCotizacion = !!rol && rol !== 'delben_facturacion'
+  const puedeDocOrdenCompra = !!rol && puedeVerCostoDelben(rol)
 
   useEffect(() => {
     if (cargandoAuth || !distribuidorId) return
@@ -508,8 +510,10 @@ function CotizacionDetalleContent() {
 
             <div className="flex items-end justify-between gap-6 flex-wrap">
               <div className="flex items-center gap-3 flex-wrap">
-                <CotizacionPDFButton info={infoParaPDF} items={itemsPDF} herrajesSueltos={herrajesSueltosPDF} especiales={especialesPDF} />
-                {puedeVerCosto && (
+                {puedeDocCotizacion && (
+                  <CotizacionPDFButton info={infoParaPDF} items={itemsPDF} herrajesSueltos={herrajesSueltosPDF} especiales={especialesPDF} />
+                )}
+                {puedeDocOrdenCompra && (
                   <OrdenCompraPDFButton
                     info={infoParaPDF}
                     items={itemsPDF}
@@ -518,7 +522,7 @@ function CotizacionDetalleContent() {
                     distribuidorNombre={distribuidor?.nombre}
                   />
                 )}
-                {puedeExcelCotizacion && (
+                {puedeDocCotizacion && (
                   <CotizacionExcelButton
                     info={infoParaPDF}
                     items={itemsPDF}
@@ -527,7 +531,7 @@ function CotizacionDetalleContent() {
                     identificador={cotizacion.numero_consecutivo ?? id}
                   />
                 )}
-                {puedeExcelOrdenCompra && (
+                {puedeDocOrdenCompra && (
                   <OrdenCompraExcelButton
                     info={infoParaPDF}
                     items={itemsPDF}
