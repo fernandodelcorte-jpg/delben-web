@@ -265,8 +265,8 @@ export default function ValoracionDetallePage() {
           items={itemsPDF}
           herrajesSueltos={herrajesPDF}
           especiales={especialesPDF}
-          distribuidorNombre={valoracion.distribuidor_nombre}
           numeroOp={valoracion.numero_op}
+          identificador={id}
         />
       </div>
 

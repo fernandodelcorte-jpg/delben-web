@@ -890,6 +890,27 @@ filtre por rol. Ver §1 y bitácora 2026-06-04.
 > cada vez que se implemente o corrija algo importante: fecha, qué cambió, archivos.
 > Antes vivía en la sección "Actualizaciones" de `README.md`; se consolidó aquí.
 
+### 2026-12-01 — Valoraciones: el Excel trae Observaciones (usa el generador de orden de compra)
+
+Facturación reportó que el Excel de valoración no traía las observaciones. `valoracion-excel-button.tsx`
+(2026-06-05) armaba sus propias columnas sin ese campo.
+- **Ahora usa `construirOrdenCompraExcel`** con la variante `{ titulo: 'Valoración', etiquetaNumero: 'N.º OP' }`,
+  igual que el PDF de valoración reutiliza `OrdenCompraPDF` con `titulo`. Encajó sin refactor: la
+  valoración ya entrega los mismos tipos normalizados (sus conversores de solo costo dejan la venta en 0).
+- **Cambia respecto al Excel anterior:** son las mismas columnas que la orden de compra, con Tipo,
+  Módulo padre y Observaciones, y las celdas se rellenan igual. La fila 1 dice "N.º OP" (o "Sin número").
+  El encabezado está congelado y tiene autofiltro. El total se llama "Total valoración" en lugar de
+  "TOTAL COSTO DELBEN". Los herrajes y especiales ya no llevan un unitario calculado por división (ese
+  campo no existe). El archivo se llama `{OP|id}_{proyecto}_Valoracion.xlsx`. El texto del botón
+  ("Valoración Excel") y su condición de visibilidad no cambian.
+- **Regla #2:** pasa por la lista blanca `aEntradaOrdenCompraExcel` (solo costo). El test le pasa datos
+  con venta e IVA distintos de 0 y verifica que ni la entrada ni el workbook contienen precio, IVA,
+  transporte ni instalación.
+- Nota: el PDF de valoración sigue diciendo "Total orden de compra" en su bloque de totales, porque
+  `titulo` no cambia esa etiqueta. No se tocó.
+- Archivos: `components/cotizador/valoracion-excel-button.tsx`, `lib/excel/{orden-compra-excel,comun}.ts`,
+  `admin/valoraciones/[id]/page.tsx`, `lib/excel/excel-documentos.test.ts`.
+
 ### 2026-12-01 — Excel: unitario sin IVA y totales fijos; moneda en el resumen del detalle
 
 - **Cotización Excel:** la columna pasa a llamarse **"Unitario sin IVA"** (`precioSinIva` =

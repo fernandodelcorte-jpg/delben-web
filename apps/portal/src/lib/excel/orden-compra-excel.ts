@@ -1,5 +1,6 @@
 /**
- * Excel de la ORDEN DE COMPRA a Delben (costo Delben, SIN IVA siempre).
+ * Excel de la ORDEN DE COMPRA a Delben (costo Delben, SIN IVA siempre). También
+ * genera el Excel de la VALORACIÓN (variante con título "Valoración" y N.º de OP).
  * Solo para roles que ven costo (nunca distribuidor_comercial: lo garantiza el
  * botón que lo invoca). Su entrada solo lleva campos de costo: no escribe precio
  * de venta ni IVA. No incluye transporte/instalación fijos (son del distribuidor).
@@ -128,22 +129,34 @@ function filasOrdenCompra(e: EntradaOrdenCompraExcel): Fila[] {
   return filas
 }
 
-// Bloque idéntico al PDF: Subtotal / Total orden de compra, SIN IVA siempre.
-function totalesOrdenCompra(e: EntradaOrdenCompraExcel): LineaTotal[] {
+// Variante del documento de costo. La valoración interna de Delben reusa este mismo
+// generador (como su PDF reusa OrdenCompraPDF con `titulo`): mismas columnas, solo costo.
+export type VarianteDocumentoCosto = {
+  titulo: string          // nombre de la hoja y de la línea de total
+  etiquetaNumero: string  // fila 1: "N.º cotización" | "N.º OP"
+}
+
+const ORDEN_COMPRA: VarianteDocumentoCosto = { titulo: 'Orden de compra', etiquetaNumero: 'N.º cotización' }
+
+// Bloque idéntico al PDF: Subtotal / Total, SIN IVA siempre.
+function totalesOrdenCompra(e: EntradaOrdenCompraExcel, titulo: string): LineaTotal[] {
   const total = calcularTotalOrdenCompraDoc(e.items, e.herrajesSueltos, e.especiales)
   return [
     { etiqueta: 'Subtotal', valor: total },
-    { etiqueta: 'Total orden de compra', valor: total, destacada: true },
+    { etiqueta: `Total ${titulo.toLowerCase()}`, valor: total, destacada: true },
   ]
 }
 
-export function construirOrdenCompraExcel(entrada: EntradaOrdenCompraExcel): ExcelJS.Workbook {
+export function construirOrdenCompraExcel(
+  entrada: EntradaOrdenCompraExcel,
+  variante: VarianteDocumentoCosto = ORDEN_COMPRA,
+): ExcelJS.Workbook {
   return construirHojaDocumento({
-    nombreHoja: 'Orden de compra',
-    etiquetaNumero: 'N.º cotización',
+    nombreHoja: variante.titulo,
+    etiquetaNumero: variante.etiquetaNumero,
     info: entrada.info,
     columnas: COLUMNAS,
     filas: filasOrdenCompra(entrada),
-    totales: totalesOrdenCompra(entrada),
+    totales: totalesOrdenCompra(entrada, variante.titulo),
   })
 }

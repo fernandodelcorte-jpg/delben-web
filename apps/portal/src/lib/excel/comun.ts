@@ -162,11 +162,11 @@ function sanearSegmento(texto: string): string {
     .slice(0, LARGO_MAX_SEGMENTO)
 }
 
-/** {numero_consecutivo|id}_{proyecto}_{Cotizacion|OrdenCompra}.xlsx, saneado. */
+/** {numero|id}_{proyecto}_{Cotizacion|OrdenCompra|Valoracion}.xlsx, saneado. */
 export function nombreArchivoExcel(
   identificador: string,
   proyecto: string,
-  documento: 'Cotizacion' | 'OrdenCompra',
+  documento: 'Cotizacion' | 'OrdenCompra' | 'Valoracion',
 ): string {
   const partes = [sanearSegmento(identificador) || 'borrador', sanearSegmento(proyecto) || 'proyecto', documento]
   return `${partes.join('_')}.xlsx`

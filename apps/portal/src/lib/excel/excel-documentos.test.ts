@@ -300,3 +300,64 @@ describe('nombreArchivoExcel', () => {
     expect(nombreArchivoExcel('', '***', 'OrdenCompra')).toBe('borrador_proyecto_OrdenCompra.xlsx')
   })
 })
+
+// ─── Valoración (variante del generador de orden de compra) ──────────────────
+
+describe('Excel de valoración (construirOrdenCompraExcel, variante "Valoración")', () => {
+  const VALORACION = { titulo: 'Valoración', etiquetaNumero: 'N.º OP' }
+
+  // Igual que hace ValoracionExcelButton: lista blanca de costo + N.º de OP en la fila 1.
+  function construirValoracion(numeroOp?: string) {
+    const entrada = aEntradaOrdenCompraExcel(datosPDF('COP'))
+    return construirOrdenCompraExcel({ ...entrada, info: { ...entrada.info, numeroConsecutivo: numeroOp } }, VALORACION)
+  }
+
+  it('no contiene ningún campo ni valor de venta ni IVA (regla de oro #2)', async () => {
+    // Arrange: el fixture trae venta e IVA DISTINTOS de 0, para probar que se descartan.
+    const d = datosPDF('COP')
+    const venta = new Set<number>([TRANSPORTE, INSTALACION])
+    for (const i of d.items) {
+      ;[i.precioSinIva, i.ivaMonto, i.ivaSubtotal, i.precioUnitario, i.precioSubtotal].forEach((v) => venta.add(v))
+      i.herrajes.forEach((h) => [h.precioSubtotal, h.ivaSubtotal].forEach((v) => venta.add(v)))
+    }
+    d.herrajesSueltos.forEach((h) => [h.precioSubtotal, h.ivaSubtotal].forEach((v) => venta.add(v)))
+    d.especiales.forEach((e) => [e.precioSubtotal, e.ivaSubtotal].forEach((v) => venta.add(v)))
+    venta.delete(0)
+
+    // Act
+    const entrada = aEntradaOrdenCompraExcel(d)
+    const ws = await releer(construirValoracion('OP-1234'))
+
+    // Assert: ni en la entrada ni en el archivo
+    expect(JSON.stringify(entrada)).not.toMatch(/precio|iva|transporte|instalacion/i)
+    expect(encabezados(ws).some((h) => /IVA|precio|venta/i.test(h))).toBe(false)
+    ws.eachRow((fila) => {
+      fila.eachCell((c) => {
+        if (typeof c.value === 'number') expect(venta.has(c.value)).toBe(false)
+        if (typeof c.value === 'string') expect(c.value).not.toMatch(/IVA|venta/i)
+      })
+    })
+  })
+
+  it('trae la columna Observaciones con su valor', async () => {
+    const ws = await releer(construirValoracion('OP-1234'))
+    const modulo = filasTabla(ws)[0]
+    expect(modulo?.getCell(columna(ws, 'Observaciones')).value).toBe('Lado izquierdo')
+  })
+
+  it('encabezado con N.º de OP, hoja "Valoración" y total de costo Delben sin IVA', async () => {
+    const ws = await releer(construirValoracion('OP-1234'))
+    expect(ws.name).toBe('Valoración')
+    expect(ws.getRow(1).getCell(1).value).toBe('N.º OP')
+    expect(ws.getRow(1).getCell(2).value).toBe('OP-1234')
+    const esperado = 600_777 * 2 + 9_777 * 4 + 300_777 * 1.5 + 7_777 * 3 + 1_200_777
+    const totales = leerTotales(ws)
+    expect([...totales.keys()]).toEqual(['Subtotal', 'Total valoración'])
+    expect(totales.get('Total valoración')).toBeCloseTo(esperado, 6)
+  })
+
+  it('sin N.º de OP la fila 1 lo indica', async () => {
+    const ws = await releer(construirValoracion(undefined))
+    expect(ws.getRow(1).getCell(2).value).toBe('Sin número')
+  })
+})
