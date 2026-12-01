@@ -13,7 +13,7 @@ import { recalcularCotizacion } from '@/lib/firestore/recalcular'
 import { getDistribuidor } from '@/lib/firestore/distribuidores'
 import { getSede } from '@/lib/firestore/sedes'
 import { getLogoDelben } from '@/lib/firestore/config'
-import { formatCOP } from '@/lib/datos-demo'
+import { formatCOP, formatMoneda } from '@/lib/datos-demo'
 import { itemSnapshotToPDF, herrajeSnapshotToPDF, especialSnapshotToPDF, urlADataUrl } from '@/lib/pdf-helpers'
 import { getUniversoParaModalidad } from '@/lib/firebase/tipos-firestore'
 import { CotizacionExcelButton } from '@/components/cotizador/cotizacion-excel-button'
@@ -546,13 +546,13 @@ function CotizacionDetalleContent() {
               <div className="text-right">
                 <p className="text-xs text-stone-400 mb-1">Total final</p>
                 <p className="text-2xl font-bold text-stone-900 tabular-nums">
-                  {formatCOP(cotizacion.totales.total)}
+                  {formatMoneda(cotizacion.totales.total, monedaPdf)}
                 </p>
                 <p className="text-xs text-stone-400 mt-1">
                   {cotizacion.items.length} módulo{cotizacion.items.length !== 1 ? 's' : ''}
                   {cotizacion.itemsHerraje.length > 0 &&
                     ` · ${cotizacion.itemsHerraje.length} herraje${cotizacion.itemsHerraje.length !== 1 ? 's' : ''}`}{' '}
-                  · COP
+                  · {monedaPdf}
                 </p>
               </div>
             </div>

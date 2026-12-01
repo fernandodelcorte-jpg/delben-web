@@ -197,11 +197,22 @@ describe('construirCotizacionExcel', () => {
     const ws = await releer(construirCotizacionExcel(aEntradaCotizacionExcel(datosPDF('COP'))))
     const modulo = filasTabla(ws)[0]
     if (!modulo) throw new Error('sin filas')
-    for (const titulo of ['Cantidad', 'Unitario con IVA', 'Subtotal sin IVA', 'IVA', 'Total']) {
+    for (const titulo of ['Cantidad', 'Unitario sin IVA', 'Subtotal sin IVA', 'IVA', 'Total']) {
       expect(typeof modulo.getCell(columna(ws, titulo)).value).toBe('number')
     }
     expect(modulo.getCell(columna(ws, 'Total')).numFmt).toBe('"$"#,##0')
     expect(filasTabla(ws)[2]?.getCell(columna(ws, 'Cantidad')).value).toBe(1.5)
+  })
+
+  it('Unitario sin IVA = precio_sin_iva del motor, y cantidad × unitario = Subtotal sin IVA', async () => {
+    // Fixture sin residuo de redondeo (precio_final = sin IVA + IVA exacto).
+    const ws = await releer(construirCotizacionExcel(aEntradaCotizacionExcel(datosPDF('COP'))))
+    const modulo = filasTabla(ws)[0]
+    if (!modulo) throw new Error('sin filas')
+    const unitario = modulo.getCell(columna(ws, 'Unitario sin IVA')).value
+    const cantidad = modulo.getCell(columna(ws, 'Cantidad')).value
+    expect(unitario).toBe(1_000_000)
+    expect(Number(cantidad) * Number(unitario)).toBe(modulo.getCell(columna(ws, 'Subtotal sin IVA')).value)
   })
 
   it('USD usa formato con 2 decimales', async () => {
@@ -235,7 +246,7 @@ describe('construirCotizacionExcel', () => {
     expect(fecha instanceof Date ? fecha.toISOString().slice(0, 10) : fecha).toBe('2026-12-01')
   })
 
-  it('sin IVA: solo la línea Total (igual que el PDF)', async () => {
+  it('sin IVA: igual muestra Subtotal / IVA 0% / Total', async () => {
     const base = datosPDF('USD')
     const sinIva = {
       ...base,
@@ -244,7 +255,10 @@ describe('construirCotizacionExcel', () => {
       especiales: base.especiales.map((e) => ({ ...e, ivaSubtotal: 0 })),
     }
     const ws = await releer(construirCotizacionExcel(aEntradaCotizacionExcel(sinIva)))
-    expect([...leerTotales(ws).keys()]).toEqual(['Total'])
+    const totales = leerTotales(ws)
+    expect([...totales.keys()]).toEqual(['Subtotal sin IVA', 'IVA 0%', 'Total'])
+    expect(totales.get('IVA 0%')).toBe(0)
+    expect(totales.get('Subtotal sin IVA')).toBe(totales.get('Total'))
   })
 })
 

@@ -18,7 +18,7 @@ export type HerrajeCotizacionExcel = Pick<HerrajePDF, 'nombre' | 'cantidad' | 'p
 
 export type ItemCotizacionExcel = Pick<
   ItemPDF,
-  'nombre' | 'codigoExcel' | 'configLinea' | 'cantidad' | 'precioUnitario' | 'precioSubtotal' | 'ivaSubtotal' | 'observaciones'
+  'nombre' | 'codigoExcel' | 'configLinea' | 'cantidad' | 'precioSinIva' | 'precioSubtotal' | 'ivaSubtotal' | 'observaciones'
 > & { herrajes: HerrajeCotizacionExcel[] }
 
 export type EspecialCotizacionExcel = Pick<
@@ -58,7 +58,7 @@ export function aEntradaCotizacionExcel(datos: {
       codigoExcel: i.codigoExcel,
       configLinea: i.configLinea,
       cantidad: i.cantidad,
-      precioUnitario: i.precioUnitario,
+      precioSinIva: i.precioSinIva,
       precioSubtotal: i.precioSubtotal,
       ivaSubtotal: i.ivaSubtotal,
       observaciones: i.observaciones,
@@ -91,7 +91,7 @@ const COLUMNAS: ColumnaExcel<ClaveCotizacion>[] = [
   { clave: 'configuracion', titulo: 'Configuración (estructura · fachada · acabado)', ancho: 44, tipo: 'texto' },
   { clave: 'observaciones', titulo: 'Observaciones', ancho: 28, tipo: 'texto' },
   { clave: 'cantidad', titulo: 'Cantidad', ancho: 10, tipo: 'cantidad' },
-  { clave: 'unitario', titulo: 'Unitario con IVA', ancho: 16, tipo: 'moneda' },
+  { clave: 'unitario', titulo: 'Unitario sin IVA', ancho: 16, tipo: 'moneda' },
   { clave: 'subtotal', titulo: 'Subtotal sin IVA', ancho: 16, tipo: 'moneda' },
   { clave: 'iva', titulo: 'IVA', ancho: 14, tipo: 'moneda' },
   { clave: 'total', titulo: 'Total', ancho: 16, tipo: 'moneda' },
@@ -123,7 +123,10 @@ function filasCotizacion(e: EntradaCotizacionExcel): Fila[] {
       configuracion: textoOVacio(it.configLinea),
       observaciones: textoOVacio(it.observaciones),
       cantidad: it.cantidad,
-      unitario: it.precioUnitario,
+      // precio_sin_iva del motor (por unidad). El motor redondea por separado
+      // precio_sin_iva, iva_monto y subtotal_linea: cantidad × unitario puede diferir
+      // en una unidad monetaria por pieza de Subtotal sin IVA (= Total − IVA).
+      unitario: it.precioSinIva,
       ...importes(it),
     })
     for (const h of it.herrajes) {
@@ -159,16 +162,15 @@ function filasCotizacion(e: EntradaCotizacionExcel): Fila[] {
   return filas
 }
 
-// Bloque idéntico al PDF: Subtotal sin IVA / IVA n% solo si hay IVA; siempre Total.
+// Mismas cifras que el PDF, pero SIEMPRE las tres líneas (también con IVA 0): en una
+// hoja de datos es más útil una estructura fija que ocultar la línea.
 function totalesCotizacion(e: EntradaCotizacionExcel): LineaTotal[] {
   const t = calcularTotalesCotizacionDoc(e.items, e.herrajesSueltos, e.especiales, e.info)
-  const lineas: LineaTotal[] = []
-  if (t.ivaTotal > 0) {
-    lineas.push({ etiqueta: 'Subtotal sin IVA', valor: t.subtotalSinIva })
-    lineas.push({ etiqueta: `IVA ${t.ivaPct}%`, valor: t.ivaTotal })
-  }
-  lineas.push({ etiqueta: 'Total', valor: t.total, destacada: true })
-  return lineas
+  return [
+    { etiqueta: 'Subtotal sin IVA', valor: t.subtotalSinIva },
+    { etiqueta: `IVA ${t.ivaPct}%`, valor: t.ivaTotal },
+    { etiqueta: 'Total', valor: t.total, destacada: true },
+  ]
 }
 
 export function construirCotizacionExcel(entrada: EntradaCotizacionExcel): ExcelJS.Workbook {

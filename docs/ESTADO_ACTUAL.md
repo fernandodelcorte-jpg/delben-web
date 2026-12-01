@@ -890,6 +890,23 @@ filtre por rol. Ver §1 y bitácora 2026-06-04.
 > cada vez que se implemente o corrija algo importante: fecha, qué cambió, archivos.
 > Antes vivía en la sección "Actualizaciones" de `README.md`; se consolidó aquí.
 
+### 2026-12-01 — Excel: unitario sin IVA y totales fijos; moneda en el resumen del detalle
+
+- **Cotización Excel:** la columna pasa a llamarse **"Unitario sin IVA"** (`precioSinIva` =
+  `precio_sin_iva` del motor). El bloque final muestra siempre tres líneas, Subtotal sin IVA, IVA n% y
+  Total, aunque el IVA sea 0. Esto difiere a propósito del PDF, que oculta la línea de IVA cuando vale 0.
+  **Redondeo:** el motor redondea por separado `precio_sin_iva`, `iva_monto` y `subtotal_linea`. Por eso
+  `cantidad × unitario` puede diferir del "Subtotal sin IVA" del renglón (= Total − IVA) en hasta una
+  unidad monetaria por pieza. Se mantuvo Total − IVA para que cada fila cumpla Subtotal + IVA = Total
+  y la columna sume lo mismo que el bloque del PDF. El motor no se tocó. Los herrajes y especiales
+  siguen sin unitario: `HerrajePDF`/`EspecialPDF` no tienen precio unitario.
+- **Detalle de cotización (`cotizaciones/[id]`):** el resumen "N módulos · N herrajes · COP" tenía
+  `COP` escrito a mano, y el "Total final" de encima usaba `formatCOP`. Por eso la cotización USD
+  DCA-VEN-2026-0032 se veía en pesos. Ambos usan ahora la moneda del snapshot (`monedaPdf`, la misma que
+  usan los PDFs y el Excel). Es solo display. El borrador ya usaba la moneda de la sede.
+  **Pendiente:** el resto del detalle (renglones, desglose por capas, "costo:") sigue con `formatCOP`
+  fijo; son unos 15 usos que no se tocaron.
+
 ### 2026-12-01 — Seguridad (visual): bloques de costo en pantalla con lista de roles
 
 Cierra el pendiente de la entrada siguiente. En `cotizaciones/{borrador,[id]}/page.tsx`,
