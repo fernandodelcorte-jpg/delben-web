@@ -413,7 +413,8 @@ export function OrdenCompraPDF({ info, items, herrajesSueltos, especiales = [], 
               <Text style={s.totalValor}>{fmt(totalCosto)}</Text>
             </View>
             <View style={s.totalFinalFila}>
-              <Text style={s.totalFinalLabel}>Total orden de compra</Text>
+              {/* "Total orden de compra" | "Total valoración" (misma regla que el Excel). */}
+              <Text style={s.totalFinalLabel}>{`Total ${titulo.toLowerCase()}`}</Text>
               <Text style={s.totalFinalValor}>{fmt(totalCosto)}</Text>
             </View>
           </View>

@@ -13,8 +13,9 @@ import { recalcularCotizacion } from '@/lib/firestore/recalcular'
 import { getDistribuidor } from '@/lib/firestore/distribuidores'
 import { getSede } from '@/lib/firestore/sedes'
 import { getLogoDelben } from '@/lib/firestore/config'
-import { formatCOP, formatMoneda } from '@/lib/datos-demo'
+import { formatMoneda } from '@/lib/datos-demo'
 import { itemSnapshotToPDF, herrajeSnapshotToPDF, especialSnapshotToPDF, urlADataUrl } from '@/lib/pdf-helpers'
+import type { InfoPDF } from '@/lib/pdf-helpers'
 import { getUniversoParaModalidad } from '@/lib/firebase/tipos-firestore'
 import { CotizacionExcelButton } from '@/components/cotizador/cotizacion-excel-button'
 import { OrdenCompraExcelButton } from '@/components/cotizador/orden-compra-excel-button'
@@ -29,6 +30,8 @@ import type {
   HerrajeAsociadoSnapshot,
   ResultadoSnapshot,
 } from '@/lib/firebase/tipos-firestore'
+
+type Moneda = InfoPDF['moneda']
 
 const CotizacionPDFButton = dynamic(
   () => import('@/components/cotizador/cotizacion-pdf-button').then((m) => m.CotizacionPDFButton),
@@ -240,6 +243,8 @@ function CotizacionDetalleContent() {
     cotizacion.items[0]?.resultado.moneda ??
     cotizacion.itemsHerraje[0]?.resultado.moneda ??
     'COP'
+  // Moneda de TODOS los importes de esta pantalla (display): la misma de PDFs y Excel.
+  const moneda = monedaPdf
   const infoParaPDF = {
     clienteNombre: cotizacion.clienteNombre,
     clienteDireccion: cotizacion.clienteDireccion,
@@ -407,6 +412,7 @@ function CotizacionDetalleContent() {
                 onToggle={() => toggleExpandido(i)}
                 puedeVerCosto={puedeVerCosto}
                 distribuidor={distribuidor}
+                moneda={moneda}
               />
             ))}
           </div>
@@ -418,7 +424,7 @@ function CotizacionDetalleContent() {
             <h2 className="text-sm font-semibold text-stone-900 tracking-tight mb-4">Herrajes</h2>
             <div className="space-y-2">
               {cotizacion.itemsHerraje.map((item, i) => (
-                <HerrajeGuardadoRow key={i} item={item} puedeVerCosto={puedeVerCosto} />
+                <HerrajeGuardadoRow key={i} item={item} puedeVerCosto={puedeVerCosto} moneda={moneda} />
               ))}
             </div>
           </div>
@@ -430,7 +436,7 @@ function CotizacionDetalleContent() {
             <h2 className="text-sm font-semibold text-stone-900 tracking-tight mb-4">Muebles especiales</h2>
             <div className="space-y-2">
               {itemsEspecialesSnap.map((item, i) => (
-                <EspecialGuardadoRow key={i} item={item} puedeVerCosto={puedeVerCosto} />
+                <EspecialGuardadoRow key={i} item={item} puedeVerCosto={puedeVerCosto} moneda={moneda} />
               ))}
             </div>
           </div>
@@ -455,17 +461,17 @@ function CotizacionDetalleContent() {
                       Capa Delben
                     </p>
                     <div className="text-sm divide-y divide-stone-50">
-                      <FilaCosto label="Precio base (tras descuentos y campaña)" valor={t.base} resaltado />
-                      <FilaCosto label={`Diseño (${s.diseno_pct}%)`} valor={t.diseno} signo="+" />
-                      <FilaCosto label={`Cotización (${s.cotizacion_pct}%)`} valor={t.cotizacion} signo="+" />
-                      <FilaCosto label={`Producción (${s.produccion_pct}%)`} valor={t.produccion} signo="+" />
-                      <FilaCosto label={`Logística (${s.logistica_pct}%)`} valor={t.logistica} signo="+" />
-                      <FilaCosto label={`Gestión comercial (${s.gestion_comercial_pct}% margin)`} valor={t.gestion} signo="+" />
+                      <FilaCosto label="Precio base (tras descuentos y campaña)" valor={t.base} resaltado moneda={moneda} />
+                      <FilaCosto label={`Diseño (${s.diseno_pct}%)`} valor={t.diseno} signo="+" moneda={moneda} />
+                      <FilaCosto label={`Cotización (${s.cotizacion_pct}%)`} valor={t.cotizacion} signo="+" moneda={moneda} />
+                      <FilaCosto label={`Producción (${s.produccion_pct}%)`} valor={t.produccion} signo="+" moneda={moneda} />
+                      <FilaCosto label={`Logística (${s.logistica_pct}%)`} valor={t.logistica} signo="+" moneda={moneda} />
+                      <FilaCosto label={`Gestión comercial (${s.gestion_comercial_pct}% margin)`} valor={t.gestion} signo="+" moneda={moneda} />
                     </div>
                   </div>
                   <div className="bg-stone-50 border-t border-b border-stone-100 px-5 py-2.5 flex justify-between items-center">
                     <span className="text-xs font-semibold text-stone-500 uppercase tracking-wider">Precio Delben</span>
-                    <span className="text-sm font-bold text-stone-900 tabular-nums">{formatCOP(t.costoDelben)}</span>
+                    <span className="text-sm font-bold text-stone-900 tabular-nums">{formatMoneda(t.costoDelben, moneda)}</span>
                   </div>
 
                   {/* Capa distribuidor */}
@@ -474,15 +480,15 @@ function CotizacionDetalleContent() {
                       Capa distribuidor
                     </p>
                     <div className="text-sm divide-y divide-stone-50">
-                      {!transp_fijo && <FilaCosto label={`Transporte (${u.transporte_pct}%)`} valor={t.transporte} signo="+" />}
-                      {!instal_fija && <FilaCosto label={`Instalación (${u.instalacion_pct}%)`} valor={t.instalacion} signo="+" />}
-                      <FilaCosto label={`Imprevistos (${u.imprevistos_pct}%)`} valor={t.imprevistos} signo="+" />
-                      <FilaCosto label={`Utilidad (${u.utilidad_pct}% margin)`} valor={t.utilidad} signo="+" />
+                      {!transp_fijo && <FilaCosto label={`Transporte (${u.transporte_pct}%)`} valor={t.transporte} signo="+" moneda={moneda} />}
+                      {!instal_fija && <FilaCosto label={`Instalación (${u.instalacion_pct}%)`} valor={t.instalacion} signo="+" moneda={moneda} />}
+                      <FilaCosto label={`Imprevistos (${u.imprevistos_pct}%)`} valor={t.imprevistos} signo="+" moneda={moneda} />
+                      <FilaCosto label={`Utilidad (${u.utilidad_pct}% margin)`} valor={t.utilidad} signo="+" moneda={moneda} />
                     </div>
                   </div>
                   <div className="bg-stone-50 border-t border-stone-100 px-5 py-2.5 flex justify-between items-center">
                     <span className="text-xs font-semibold text-stone-500 uppercase tracking-wider">Sin IVA</span>
-                    <span className="text-sm font-bold text-stone-900 tabular-nums">{formatCOP(t.sinIva)}</span>
+                    <span className="text-sm font-bold text-stone-900 tabular-nums">{formatMoneda(t.sinIva, moneda)}</span>
                   </div>
 
                   {/* IVA y costos fijos */}
@@ -492,9 +498,9 @@ function CotizacionDetalleContent() {
                         IVA y costos fijos
                       </p>
                       <div className="text-sm divide-y divide-stone-50">
-                        {t.iva > 0 && <FilaCosto label={`IVA (${u.iva_pct}%)`} valor={t.iva} signo="+" />}
-                        {t.transporteFijo > 0 && <FilaCosto label="Transporte fijo" valor={t.transporteFijo} signo="+" />}
-                        {t.instalacionFija > 0 && <FilaCosto label="Instalación fija" valor={t.instalacionFija} signo="+" />}
+                        {t.iva > 0 && <FilaCosto label={`IVA (${u.iva_pct}%)`} valor={t.iva} signo="+" moneda={moneda} />}
+                        {t.transporteFijo > 0 && <FilaCosto label="Transporte fijo" valor={t.transporteFijo} signo="+" moneda={moneda} />}
+                        {t.instalacionFija > 0 && <FilaCosto label="Instalación fija" valor={t.instalacionFija} signo="+" moneda={moneda} />}
                       </div>
                     </div>
                   )}
@@ -503,7 +509,7 @@ function CotizacionDetalleContent() {
                   <div className="bg-stone-900 px-5 py-3.5 flex justify-between items-center">
                     <span className="text-sm font-semibold text-stone-300">Total del proyecto</span>
                     <span className="text-base font-bold text-white tabular-nums">
-                      {formatCOP(cotizacion.totales.total)}
+                      {formatMoneda(cotizacion.totales.total, moneda)}
                     </span>
                   </div>
                 </div>
@@ -546,7 +552,7 @@ function CotizacionDetalleContent() {
               <div className="text-right">
                 <p className="text-xs text-stone-400 mb-1">Total final</p>
                 <p className="text-2xl font-bold text-stone-900 tabular-nums">
-                  {formatMoneda(cotizacion.totales.total, monedaPdf)}
+                  {formatMoneda(cotizacion.totales.total, moneda)}
                 </p>
                 <p className="text-xs text-stone-400 mt-1">
                   {cotizacion.items.length} módulo{cotizacion.items.length !== 1 ? 's' : ''}
@@ -571,12 +577,14 @@ function ItemGuardadoRow({
   onToggle,
   puedeVerCosto,
   distribuidor,
+  moneda,
 }: {
   item: ItemCotizacionSnapshot
   expandido: boolean
   onToggle: () => void
   puedeVerCosto: boolean
   distribuidor: Distribuidor | null
+  moneda: Moneda
 }) {
   return (
     <div className="rounded-xl border border-stone-200 bg-white overflow-hidden">
@@ -598,11 +606,11 @@ function ItemGuardadoRow({
         </div>
         <div className="shrink-0 text-right ml-4">
           <p className="text-sm font-bold text-stone-900 tabular-nums">
-            {formatCOP(item.resultado.subtotal_linea)}
+            {formatMoneda(item.resultado.subtotal_linea, moneda)}
           </p>
           {item.config.cantidad > 1 && (
             <p className="text-xs text-stone-400 tabular-nums">
-              {formatCOP(item.resultado.precio_final_unitario)} c/u
+              {formatMoneda(item.resultado.precio_final_unitario, moneda)} c/u
             </p>
           )}
         </div>
@@ -615,11 +623,12 @@ function ItemGuardadoRow({
 
       {expandido && (
         <div className="border-t border-stone-100 px-4 py-4 bg-stone-50 space-y-4">
-          <DetalleGridSnapshot item={item} />
+          <DetalleGridSnapshot item={item} moneda={moneda} />
           {item.herrajesAsociados.length > 0 && (
             <HerrajesAsociadosSnapshot
               herrajes={item.herrajesAsociados}
               puedeVerCosto={puedeVerCosto}
+              moneda={moneda}
             />
           )}
         </div>
@@ -631,9 +640,11 @@ function ItemGuardadoRow({
 function HerrajeGuardadoRow({
   item,
   puedeVerCosto,
+  moneda,
 }: {
   item: ItemHerraCotizacionSnapshot
   puedeVerCosto: boolean
+  moneda: Moneda
 }) {
   return (
     <div className="rounded-xl border border-stone-200 bg-white overflow-hidden">
@@ -647,11 +658,11 @@ function HerrajeGuardadoRow({
         </div>
         <div className="shrink-0 text-right ml-4">
           <p className="text-sm font-bold text-stone-900 tabular-nums">
-            {formatCOP(item.resultado.subtotal_linea)}
+            {formatMoneda(item.resultado.subtotal_linea, moneda)}
           </p>
           {puedeVerCosto && (
             <p className="text-xs text-stone-400 tabular-nums">
-              costo: {formatCOP(item.resultado.costo_delben * item.cantidad)}
+              costo: {formatMoneda(item.resultado.costo_delben * item.cantidad, moneda)}
             </p>
           )}
         </div>
@@ -663,9 +674,11 @@ function HerrajeGuardadoRow({
 function EspecialGuardadoRow({
   item,
   puedeVerCosto,
+  moneda,
 }: {
   item: ItemEspecialSnapshot
   puedeVerCosto: boolean
+  moneda: Moneda
 }) {
   const partes = [item.tipoEstructuraNombre, item.tipoFachadaNombre, item.acabadoNombre].filter(Boolean)
   if (item.acabadoEstructura) partes.push(`Estr. ${item.acabadoEstructura}`)
@@ -693,11 +706,11 @@ function EspecialGuardadoRow({
         </div>
         <div className="shrink-0 text-right ml-4">
           <p className="text-sm font-bold text-stone-900 tabular-nums">
-            {formatCOP(item.precioClienteUnitario * item.cantidad)}
+            {formatMoneda(item.precioClienteUnitario * item.cantidad, moneda)}
           </p>
           {puedeVerCosto && (
             <p className="text-xs text-stone-400 tabular-nums">
-              costo: {formatCOP(item.precioDelbenUnitario * item.cantidad)}
+              costo: {formatMoneda(item.precioDelbenUnitario * item.cantidad, moneda)}
             </p>
           )}
         </div>
@@ -809,7 +822,7 @@ function calcularResumenTotal(cotizacion: Cotizacion, sede: Sede) {
   }
 }
 
-function DetalleGridSnapshot({ item }: { item: ItemCotizacionSnapshot }) {
+function DetalleGridSnapshot({ item, moneda }: { item: ItemCotizacionSnapshot; moneda: Moneda }) {
   const filas: [string, string][] = [
     ['Estructura', item.config.tipoEstructuraNombre],
     ['Fachada', item.config.tipoFachadaNombre],
@@ -835,16 +848,16 @@ function DetalleGridSnapshot({ item }: { item: ItemCotizacionSnapshot }) {
       <div className="pt-2 border-t border-stone-200 flex gap-6 flex-wrap">
         <div>
           <span className="text-stone-400">Sin IVA:</span>{' '}
-          <span className="font-medium text-stone-700">{formatCOP(item.resultado.precio_sin_iva)}</span>
+          <span className="font-medium text-stone-700">{formatMoneda(item.resultado.precio_sin_iva, moneda)}</span>
         </div>
         <div>
           <span className="text-stone-400">Con IVA:</span>{' '}
-          <span className="font-semibold text-stone-900">{formatCOP(item.resultado.precio_final_unitario)}</span>
+          <span className="font-semibold text-stone-900">{formatMoneda(item.resultado.precio_final_unitario, moneda)}</span>
         </div>
         {item.config.cantidad > 1 && (
           <div>
             <span className="text-stone-400">Subtotal:</span>{' '}
-            <span className="font-semibold text-stone-900">{formatCOP(item.resultado.subtotal_linea)}</span>
+            <span className="font-semibold text-stone-900">{formatMoneda(item.resultado.subtotal_linea, moneda)}</span>
           </div>
         )}
       </div>
@@ -858,12 +871,14 @@ function FilaCosto({
   signo,
   resaltado,
   destacado,
+  moneda,
 }: {
   label: string
   valor: number
   signo?: '+'
   resaltado?: boolean
   destacado?: boolean
+  moneda: Moneda
 }) {
   return (
     <div className={[
@@ -878,7 +893,7 @@ function FilaCosto({
         'tabular-nums',
         destacado ? 'text-stone-900 text-sm' : resaltado ? 'text-stone-700' : 'text-stone-600',
       ].join(' ')}>
-        {formatCOP(valor)}
+        {formatMoneda(valor, moneda)}
       </span>
     </div>
   )
@@ -887,9 +902,11 @@ function FilaCosto({
 function HerrajesAsociadosSnapshot({
   herrajes,
   puedeVerCosto,
+  moneda,
 }: {
   herrajes: HerrajeAsociadoSnapshot[]
   puedeVerCosto: boolean
+  moneda: Moneda
 }) {
   return (
     <div>
@@ -905,11 +922,11 @@ function HerrajesAsociadosSnapshot({
             </span>
             <div className="shrink-0 text-right">
               <span className="font-medium text-stone-700 tabular-nums">
-                {formatCOP(h.resultado.subtotal_linea)}
+                {formatMoneda(h.resultado.subtotal_linea, moneda)}
               </span>
               {puedeVerCosto && (
                 <span className="block text-stone-400 tabular-nums">
-                  costo: {formatCOP(h.resultado.costo_delben * h.cantidad)}
+                  costo: {formatMoneda(h.resultado.costo_delben * h.cantidad, moneda)}
                 </span>
               )}
             </div>

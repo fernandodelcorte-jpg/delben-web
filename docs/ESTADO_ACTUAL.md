@@ -890,6 +890,23 @@ filtre por rol. Ver §1 y bitácora 2026-06-04.
 > cada vez que se implemente o corrija algo importante: fecha, qué cambió, archivos.
 > Antes vivía en la sección "Actualizaciones" de `README.md`; se consolidó aquí.
 
+### 2026-12-01 — Display: moneda real en todo el detalle de cotización + "Total valoración" en el PDF
+
+Solo display: no se tocó ningún cálculo, el motor ni los datos.
+- **`cotizaciones/[id]/page.tsx`:** los 15 `formatCOP` que quedaban (renglones, "c/u", "costo:",
+  detalle expandido, herrajes asociados y desglose por capas con `FilaCosto`) pasan a
+  `formatMoneda(…, moneda)`. `moneda` es la moneda del snapshot (`monedaPdf`, la misma de los PDFs, el
+  Excel y el total) y se pasa como prop a `ItemGuardadoRow`, `HerrajeGuardadoRow`, `EspecialGuardadoRow`,
+  `DetalleGridSnapshot`, `HerrajesAsociadosSnapshot` y `FilaCosto`. En el archivo ya no queda ningún `formatCOP`.
+- **Borrador:** no tenía el problema; ya usaba `formatMoneda` con la moneda de la sede.
+- **PDF de valoración:** la línea final de totales ahora es `Total ${titulo.toLowerCase()}`, es decir
+  "Total valoración" en la valoración y, con el `titulo` por defecto, el mismo "Total orden de compra"
+  de siempre en la orden de compra.
+- **PENDIENTE (sin tocar, a decidir):** `admin/cotizaciones/[distribuidorId]/[id]/page.tsx` tiene el
+  mismo problema. Son 14 `formatCOP` repartidos en varios subcomponentes (renglones, "costo:" y
+  desglose por proyecto), y la página no deriva la moneda en ningún sitio. Arreglarlo es más que un par
+  de líneas.
+
 ### 2026-12-01 — Valoraciones: el Excel trae Observaciones (usa el generador de orden de compra)
 
 Facturación reportó que el Excel de valoración no traía las observaciones. `valoracion-excel-button.tsx`
