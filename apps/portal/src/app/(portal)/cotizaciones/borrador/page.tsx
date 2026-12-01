@@ -100,7 +100,9 @@ export default function BorradorPage() {
     actualizarCostosProyecto(t, i)
   }
 
-  const puedeVerCosto = rol !== 'distribuidor_comercial'
+  // Bloques de costo Delben en pantalla: allowlist con el rol YA cargado (mientras rol
+  // es null no se muestra costo). Visual: la deuda §1 sigue abierta.
+  const puedeVerCosto = !!rol && puedeVerCostoDelben(rol)
   // Documentos (PDF y Excel): allowlist explícita con el rol YA cargado (mientras
   // rol es null no se muestra nada). Cotización cliente NUNCA para delben_facturacion
   // (no ve precio de venta); orden de compra solo para roles que ven costo Delben

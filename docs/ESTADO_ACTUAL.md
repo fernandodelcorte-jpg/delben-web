@@ -890,6 +890,22 @@ filtre por rol. Ver §1 y bitácora 2026-06-04.
 > cada vez que se implemente o corrija algo importante: fecha, qué cambió, archivos.
 > Antes vivía en la sección "Actualizaciones" de `README.md`; se consolidó aquí.
 
+### 2026-12-01 — Seguridad (visual): bloques de costo en pantalla con lista de roles
+
+Cierra el pendiente de la entrada siguiente. En `cotizaciones/{borrador,[id]}/page.tsx`,
+`puedeVerCosto` pasa de `rol !== 'distribuidor_comercial'` a `!!rol && puedeVerCostoDelben(rol)`. Es
+una sola línea por página, y todos los bloques que la usan heredan el cambio: desglose por capas,
+resumen de la orden de compra, costos fijos, "costo:" por renglón, módulo, herraje y especial. Para
+los roles reales el conjunto es el mismo de antes (super_admin, facturación, admin, costos). La
+diferencia es que mientras `rol` es `null` ya no se muestra costo. No cambia ningún cálculo ni dato.
+- Hay dos usos que no son bloques de costo y también cambian, pero solo durante la carga:
+  1. El botón "Actualizar precios" del detalle queda oculto hasta que llega el rol.
+  2. El "c/u" con el precio cliente, que se muestra con `!puedeVerCosto`, puede verse un instante
+     mientras carga. Es precio cliente, no costo, así que no hay fuga.
+- **Visual: la deuda §1 sigue abierta** (el snapshot con `costo_delben` sigue siendo legible por el
+  comercial en Firestore).
+- tsc, 7/7 core, 38/38 portal, `next build` OK.
+
 ### 2026-12-01 — Seguridad (visual/de ruta): visibilidad por rol de los PDFs
 
 Corrige los hallazgos (a) y (b) de la entrada siguiente (Excel).
